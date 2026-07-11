@@ -6,6 +6,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 // 20-color palette for Puzzle Matte (one flat color per mesh) — matches Color Pick.
 const PALETTE = [
@@ -61,6 +65,10 @@ class Viewer3D {
     this.autoRotate = false;
     this.showGrid = true;
     this.currentRes = RES_OPTIONS[0];
+    // Ground-truth ambient occlusion (works in any render mode).
+    this.ao = false;
+    this.aoIntensity = 1.0; // GTAO blend intensity
+    this.aoRadius = 0.25; // world-space spread (model is normalized to ~2 units)
 
     this._buildShaders();
     this._buildDOM();
@@ -112,6 +120,19 @@ class Viewer3D {
               <div class="viewer3d-controls" id="v3d-light-row" style="display:none">
                 <label>Azimuth <input type="range" id="v3d-az" min="-180" max="180" value="-45"></label>
                 <label>Elevation <input type="range" id="v3d-el" min="-90" max="90" value="45"></label>
+              </div>
+            </section>
+
+            <section>
+              <h4>Ambient Occlusion</h4>
+              <label>Enable <input type="checkbox" id="v3d-ao"></label>
+              <div class="viewer3d-controls" id="v3d-ao-row" style="display:none">
+                <label>Intensity <span id="v3d-ao-int-val">1.0</span>
+                  <input type="range" id="v3d-ao-intensity" min="0" max="200" step="5" value="100">
+                </label>
+                <label>Spread <span id="v3d-ao-spread-val">0.25</span>
+                  <input type="range" id="v3d-ao-spread" min="1" max="100" step="1" value="25">
+                </label>
               </div>
             </section>
 
@@ -195,6 +216,20 @@ class Viewer3D {
       this.showGrid = e.target.checked;
       if (this.grid) this.grid.visible = this.showGrid && this.mode === 'color';
     });
+    $('v3d-ao').addEventListener('change', (e) => {
+      this.ao = e.target.checked;
+      $('v3d-ao-row').style.display = this.ao ? '' : 'none';
+    });
+    $('v3d-ao-intensity').addEventListener('input', (e) => {
+      this.aoIntensity = parseFloat(e.target.value) / 100;
+      $('v3d-ao-int-val').textContent = this.aoIntensity.toFixed(2);
+      this._updateAO();
+    });
+    $('v3d-ao-spread').addEventListener('input', (e) => {
+      this.aoRadius = parseFloat(e.target.value) / 100;
+      $('v3d-ao-spread-val').textContent = this.aoRadius.toFixed(2);
+      this._updateAO();
+    });
     $('v3d-capture').addEventListener('click', () => this._capture());
 
     const viewport = $('viewer3d-viewport');
@@ -220,6 +255,7 @@ class Viewer3D {
     if (this.animId) cancelAnimationFrame(this.animId);
     this.animId = null;
     if (this.controls) { this.controls.dispose(); this.controls = null; }
+    if (this.composer) { this.composer.dispose?.(); this.composer = null; this.gtaoPass = null; }
     if (this.renderer) { this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer = null; }
     this.scene = null;
     this.camera = null;
@@ -275,6 +311,16 @@ class Viewer3D {
 
     this.grid = new THREE.GridHelper(4, 20, 0x333355, 0x222244);
     this.scene.add(this.grid);
+
+    // Post-processing composer for ambient occlusion (GTAO). Routed through only
+    // when AO is enabled; any render mode can use it.
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.gtaoPass = new GTAOPass(this.scene, this.camera, 1, 1);
+    this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+    this.composer.addPass(this.gtaoPass);
+    this.composer.addPass(new OutputPass());
+    this._updateAO();
 
     this.clock = new THREE.Clock();
     this._resize();
@@ -342,6 +388,12 @@ class Viewer3D {
     meshes.forEach((x) => x.material && (x.material.needsUpdate = true));
   }
 
+  _updateAO() {
+    if (!this.gtaoPass) return;
+    this.gtaoPass.blendIntensity = this.aoIntensity;
+    this.gtaoPass.updateGtaoMaterial({ radius: this.aoRadius, scale: 1, screenSpaceRadius: false });
+  }
+
   _resize() {
     if (!this.renderer) return;
     const vp = document.getElementById('viewer3d-viewport');
@@ -349,6 +401,7 @@ class Viewer3D {
     const w = vp.clientWidth;
     const h = vp.clientHeight;
     this.renderer.setSize(w, h);
+    if (this.composer) this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -363,7 +416,8 @@ class Viewer3D {
     this.animId = requestAnimationFrame(() => this._animate());
     this.controls.update();
     if (this.mode === 'depth') this._updateDepthUniforms(this.camera);
-    this.renderer.render(this.scene, this.camera);
+    if (this.ao && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   _loadModel(url) {
@@ -422,9 +476,25 @@ class Viewer3D {
 
     const gridWas = this.grid.visible;
     this.grid.visible = false;
-    off.render(this.scene, cam);
+    let offComposer = null;
+    if (this.ao) {
+      // Mirror the live AO pipeline at capture resolution.
+      offComposer = new EffectComposer(off);
+      offComposer.addPass(new RenderPass(this.scene, cam));
+      const gtao = new GTAOPass(this.scene, cam, w, h);
+      gtao.output = GTAOPass.OUTPUT.Default;
+      gtao.blendIntensity = this.aoIntensity;
+      gtao.updateGtaoMaterial({ radius: this.aoRadius, scale: 1, screenSpaceRadius: false });
+      offComposer.addPass(gtao);
+      offComposer.addPass(new OutputPass());
+      offComposer.setSize(w, h);
+      offComposer.render();
+    } else {
+      off.render(this.scene, cam);
+    }
     const dataURL = off.domElement.toDataURL('image/png');
     this.grid.visible = gridWas;
+    offComposer?.dispose?.();
     off.dispose();
     off.forceContextLoss();
 
