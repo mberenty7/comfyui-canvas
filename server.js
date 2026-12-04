@@ -7,6 +7,7 @@ const { applyTemplateParams, applyPromptInputs, applyDefaultSeeds, applyBatchGro
 const createTemplatesRouter = require('./server/routes/templates');
 const createComfyRouter = require('./server/routes/comfy');
 const createWorkflowRouter = require('./server/routes/workflow');
+const createAssetsRouter = require('./server/routes/assets');
 const multer = require('multer');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -64,6 +65,7 @@ const upload = multer({ dest: UPLOAD_DIR });
 app.use(createTemplatesRouter(__dirname));
 app.use(createComfyRouter({ configRef: () => config, upload, UPLOAD_DIR }));
 app.use(createWorkflowRouter({ rootDir: __dirname, configRef: () => config }));
+app.use(createAssetsRouter({ rootDir: __dirname })); // projects → assets → graphs (see AGENTS.md)
 
 // ── Config ───────────────────────────────────
 
