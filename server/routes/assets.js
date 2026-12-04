@@ -11,6 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const ops = require('../services/graphOps');
 const { createRunEngine } = require('../services/runEngine');
+const { makeContactSheet } = require('../services/contactSheet');
 
 function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
   const router = express.Router();
@@ -208,6 +209,43 @@ function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
       (!kind || o.kind === kind));
   }));
   router.patch(`${A}/outputs/:oid`, h((req) => store.updateOutput(req.params.pid, req.params.aid, req.params.oid, req.body || {})));
+
+  // Contact sheet: outputs tiled into one numbered image.
+  // ?outputs=o_1,o_2 (exact, in order) or filters ?run=&node=&approved=&kind=, newest first;
+  // ?limit=16 (max 64) &tile=256 &cols= &format=jpeg|png.
+  // The X-Legend header maps tile numbers to output ids.
+  router.get(`${A}/contact-sheet`, ha(async (req, res) => {
+    const { outputs: ids, run, node, approved, kind, tile, cols, format } = req.query;
+    const all = store.getAsset(req.params.pid, req.params.aid).outputs || [];
+    let picked;
+    if (ids) {
+      picked = String(ids).split(',').map((id) => all.find((o) => o.id === id.trim()));
+      const missing = String(ids).split(',').filter((_, i) => !picked[i]);
+      if (missing.length) return err(res, 'NOT_FOUND', `Unknown output id(s): ${missing.join(', ')}`, 404);
+    } else {
+      picked = all
+        .filter((o) =>
+          (approved === undefined || o.approved === (approved === 'true')) &&
+          (!run || o.provenance?.runId === run) &&
+          (!node || o.provenance?.nodeId === node) &&
+          (!kind || o.kind === kind))
+        .reverse();
+    }
+    picked = picked.slice(0, Math.min(64, Number(req.query.limit) || 16));
+    if (!picked.length) return err(res, 'NO_OUTPUTS', 'No outputs match. Run the graph first, or loosen the filters.', 404);
+    const legend = picked.map((o, i) => ({ n: i + 1, id: o.id, seed: o.provenance?.seed, approved: o.approved, kind: o.kind, file: o.file }));
+    const sheet = await makeContactSheet(
+      picked.map((o, i) => ({
+        path: o.path,
+        kind: o.kind,
+        label: `#${i + 1}${o.provenance?.seed !== undefined ? ` S${o.provenance.seed}` : ''}${o.approved ? ' *' : ''}`,
+      })),
+      { tile, cols, format },
+    );
+    res.set('X-Legend', JSON.stringify(legend));
+    res.type(sheet.mimeType).send(sheet.buffer);
+    return undefined;
+  }));
 
   router.get(`${A}/files/:name`, h((req, res) => {
     const dir = path.join(store.assetDir(req.params.pid, req.params.aid), 'files');

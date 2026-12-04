@@ -27,6 +27,28 @@ npm run test:runs                          # build → run → cache → inspect
 ComfyUI is configured via `GET/POST /api/config` (`comfyUrl`, `comfyApiKey`, `bflApiKey`,
 `outputDir`). Graph editing works without ComfyUI running; runs do not (except `dryRun`).
 
+## Use it from Claude (MCP) — the easiest path
+
+`mcp/server.mjs` exposes the canvas as MCP tools: `list_projects`, `create_project`,
+`get_project`, `create_asset`, `update_asset`, `create_graph`, `get_catalog`, `read_graph`,
+`edit_graph`, `run_graph`, `get_run`, `view_outputs`, `review_output`, `upload_image`.
+`run_graph` and `view_outputs` return **images** (numbered contact sheets with a legend of
+output ids, or full-size views), so the agent sees what it made directly.
+
+- **Claude Code**: `.mcp.json` in the repo registers it — open Claude Code in this folder and
+  approve the `comfyui-canvas` server.
+- **Claude Desktop / other clients**: add to the client's MCP config (use absolute paths):
+  ```json
+  { "mcpServers": { "comfyui-canvas": {
+      "command": "node", "args": ["/path/to/comfyui-canvas/mcp/server.mjs"],
+      "env": { "CANVAS_URL": "http://localhost:3002" } } } }
+  ```
+- If the canvas server isn't running on localhost, the MCP server starts it (log in the OS
+  temp dir, `comfyui-canvas-server.log`). Set `CANVAS_AUTOSTART=0` to turn that off.
+- Check it: `npm run mock:comfy &` then `COMFY_URL=http://localhost:8189 npm run test:mcp`.
+
+The REST API below is what the tools call; use it directly from scripts.
+
 ## Map of the code
 
 | Path | What it is |
@@ -38,6 +60,8 @@ ComfyUI is configured via `GET/POST /api/config` (`comfyUrl`, `comfyApiKey`, `bf
 | `server/services/runEngine.js` | Headless runs: plan, execute, cache, run records, outputs with provenance |
 | `server/services/graphWorkflow.js` | Fills a ComfyUI template from graph values (port of `web/src/nodes/buildWorkflow.ts`) |
 | `server/routes/assets.js` | The agent API (below) |
+| `server/services/contactSheet.js` | Tiles outputs into one numbered image |
+| `mcp/server.mjs` | MCP server: the agent-facing tools (thin client of the REST API) |
 | `scripts/mock-comfy.mjs` | Fake ComfyUI for tests and dry runs |
 | `server/routes/{templates,comfy,workflow}.js` | ComfyUI workflow templates and calls |
 | `templates/<id>/` | ComfyUI workflows exposed as `workflow` nodes (`template.json` + API-format workflow) |
@@ -108,6 +132,9 @@ POST G/ops
 - `GET /api/projects/:pid/assets/:aid/outputs` (`?approved=true&run=&node=&kind=image|mesh`),
   `PATCH …/outputs/:oid {approved, note, tags}` to review. Approved outputs are what engine
   exports will pick up.
+- `GET /api/projects/:pid/assets/:aid/contact-sheet` — outputs tiled into one numbered JPEG
+  (`?outputs=o_1,o_2` or `?run=&node=&approved=&kind=`, `&limit=16&tile=256&cols=&format=png`);
+  the `X-Legend` header maps tile numbers to output ids. The quickest way to compare variations.
 - `GET …/runs` (history), `POST …/runs/:runId/cancel`.
 
 Every output keeps its **provenance**: run, graph + version, node, template, resolved params,
