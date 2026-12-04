@@ -11,12 +11,21 @@ scripts edit the same records over a small REST API. The server is the source of
 ```bash
 npm install
 npm run build:web   # builds the React canvas into public/dist (needed for the UI only)
-npm start           # http://localhost:3002  (PORT env var overrides)
-node scripts/agent-api-smoke.mjs   # end-to-end check of the agent API; also a worked example
+npm start           # http://localhost:3002  (PORT, COMFY_URL env vars override)
 ```
 
-ComfyUI itself is configured via `GET/POST /api/config` (`comfyUrl`). Graph editing works
-without ComfyUI running; generation does not.
+No GPU / ComfyUI handy? Use the mock — it returns distinct coloured PNGs and rejects
+workflows that reference images it never received, like the real thing:
+
+```bash
+npm run mock:comfy &                       # fake ComfyUI on :8189
+COMFY_URL=http://localhost:8189 npm start &
+npm run test:api                           # graph editing checks (worked example)
+npm run test:runs                          # build → run → cache → inspect checks (worked example)
+```
+
+ComfyUI is configured via `GET/POST /api/config` (`comfyUrl`, `comfyApiKey`, `bflApiKey`,
+`outputDir`). Graph editing works without ComfyUI running; runs do not (except `dryRun`).
 
 ## Map of the code
 
@@ -26,7 +35,10 @@ without ComfyUI running; generation does not.
 | `server/services/assetStore.js` | On-disk store. `projects/<pid>/project.json`, `projects/<pid>/assets/<aid>/asset.json`. Every graph change goes through `mutateGraph()` (versioned, atomic) |
 | `server/services/nodeCatalog.js` | **One declaration per node type**: sockets, settings, limits, help. Validation for every edit |
 | `server/services/graphOps.js` | addNode / updateNode / deleteNode / connect / disconnect / batch ops |
+| `server/services/runEngine.js` | Headless runs: plan, execute, cache, run records, outputs with provenance |
+| `server/services/graphWorkflow.js` | Fills a ComfyUI template from graph values (port of `web/src/nodes/buildWorkflow.ts`) |
 | `server/routes/assets.js` | The agent API (below) |
+| `scripts/mock-comfy.mjs` | Fake ComfyUI for tests and dry runs |
 | `server/routes/{templates,comfy,workflow}.js` | ComfyUI workflow templates and calls |
 | `templates/<id>/` | ComfyUI workflows exposed as `workflow` nodes (`template.json` + API-format workflow) |
 | `web/src/` | React Flow canvas (TypeScript). `ports.ts` = client socket rules, `nodes/` = node UIs |
@@ -80,6 +92,40 @@ POST G/ops
 ]}
 ```
 
+## Running graphs and looking at results
+
+- `POST G/run {nodes?, force?, dryRun?, wait?, timeout?}` — runs the graph on the server.
+  - `nodes`: what to produce (default: every Generate node). Only their upstream runs.
+  - `force`: `true` or a list of node ids to ignore the cache for.
+  - `dryRun`: build the exact ComfyUI workflows (in `nodes[id].workflows`) without submitting.
+  - Waits by default (`timeout` 600 s) and returns the finished run record with
+    `outputDetails`; with `wait: false`, or if it takes longer, returns **202** — poll
+    `GET /api/projects/:pid/assets/:aid/runs/:runId`.
+- The run record has per-node `status` (`done`, `cached`, `failed`, `skipped`,
+  `skipped_browser_only`), `ms`, `error {code, message}`, `warnings`, and `outputs`.
+- **See a result**: each output has `url` (served by the API) and `path` (absolute local
+  file). An agent on the same machine can open `path` directly as an image.
+- `GET /api/projects/:pid/assets/:aid/outputs` (`?approved=true&run=&node=&kind=image|mesh`),
+  `PATCH …/outputs/:oid {approved, note, tags}` to review. Approved outputs are what engine
+  exports will pick up.
+- `GET …/runs` (history), `POST …/runs/:runId/cancel`.
+
+Every output keeps its **provenance**: run, graph + version, node, template, resolved params,
+seed, prompt text, and fingerprints of input images. That plus the graph's text view is the
+full recipe for how the asset was made.
+
+**Caching.** A Generate node's result is keyed on the template files, resolved params,
+seeds, prompt text and the *content* of its input images. Same key → earlier outputs are
+reused (`status: "cached"`, no ComfyUI call). Change anything upstream and only the affected
+stages re-run. `seedMode: "random"` never hits the cache.
+
+**What runs headlessly.** Prompt, Template, Image, Reference, Model (capture/model), Inpaint
+(with its painted mask), Workflow and Generate — ComfyUI and BFL templates alike. Generated
+images feed downstream nodes directly (e.g. txt2img → img2img); with `count > 1` the first
+image goes downstream. Pixel nodes (Grade, Overlay, Color Pick, Grid Join, Paint) are
+computed by the canvas for now: a run reuses their last canvas result and adds a warning, or
+fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-only and skipped.
+
 ## Rules worth knowing
 
 - **Versions.** Each change bumps the graph's `version`. Send `expectedVersion` to make an
@@ -101,9 +147,7 @@ POST G/ops
 ## Not built yet (roadmap)
 
 1. **Canvas on the store** — the browser UI opens assets from the server and live-syncs
-   (agent edits appear on screen as they happen).
-2. **Server-side runs** — `POST G/run` executes a graph headlessly (ComfyUI calls + image
-   nodes), caches unchanged nodes, records each run, and saves results to the asset's
-   `outputs` so agents can run graphs and look at what they made.
+   (agent edits and run results appear on screen as they happen).
+2. **Headless pixel nodes** — Grade, Overlay, Color Pick, Grid Join computed on the server.
 3. **Generic ComfyUI node** — run any API-format ComfyUI workflow, alongside curated templates.
 4. **Engine bridges** — export an asset's approved outputs into a game project.

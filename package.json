@@ -7,7 +7,10 @@
     "start": "node server.js",
     "dev:web": "vite -c web/vite.config.ts",
     "build:web": "vite build -c web/vite.config.ts",
-    "typecheck:web": "tsc -p web/tsconfig.json"
+    "typecheck:web": "tsc -p web/tsconfig.json",
+    "mock:comfy": "node scripts/mock-comfy.mjs 8189",
+    "test:api": "node scripts/agent-api-smoke.mjs",
+    "test:runs": "node scripts/agent-run-smoke.mjs"
   },
   "dependencies": {
     "@xyflow/react": "^12.3.5",

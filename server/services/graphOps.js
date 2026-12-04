@@ -208,7 +208,13 @@ function graphToText(graph, catalog, asset) {
       if (typeof v === 'object' && v && Object.keys(v).length === 0) continue;
       args.push(`${s.name}=${fmt(v)}`);
     }
-    for (const [k, v] of Object.entries(d.paramValues || {})) args.push(`${k}=${fmt(v)}`);
+    // Template params: only what differs from the template's defaults. The seed
+    // param is skipped — the Generate node decides seeds.
+    for (const [k, v] of Object.entries(d.paramValues || {})) {
+      const p = (d.params || []).find((x) => x.name === k);
+      if (p && (p.type === 'seed' || String(p.default) === String(v))) continue;
+      args.push(`${k}=${fmt(v)}`);
+    }
     const name = n.type === 'workflow' ? `workflow<${d.templateId}>` : n.type;
     const group = d.group ? `  # in ${d.group}` : '';
     lines.push(`${n.id} = ${name}(${args.join(', ')})${group}`);

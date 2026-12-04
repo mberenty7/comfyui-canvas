@@ -65,7 +65,26 @@ function uploadImageToComfy(comfyUrl, filename, fileData, mime='image/png') {
   });
 }
 
+/** GET raw bytes (images, meshes) from ComfyUI, e.g. /view?filename=…  */
+function fetchComfyBuffer(comfyUrl, urlPath) {
+  return new Promise((resolve, reject) => {
+    http
+      .get(new URL(comfyUrl + urlPath), (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          if (res.statusCode !== 200) reject(new Error(`ComfyUI ${urlPath} → HTTP ${res.statusCode}`));
+          else resolve({ buffer: buf, contentType: res.headers['content-type'] || '' });
+        });
+        res.on('error', reject);
+      })
+      .on('error', reject);
+  });
+}
+
 module.exports = {
   proxyRequest,
   uploadImageToComfy,
+  fetchComfyBuffer,
 };

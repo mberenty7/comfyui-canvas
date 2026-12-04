@@ -7,17 +7,32 @@ const express = require('express');
 const { ok, err } = require('../utils/apiResponse');
 const { createAssetStore } = require('../services/assetStore');
 const { createNodeCatalog } = require('../services/nodeCatalog');
+const path = require('path');
+const fs = require('fs');
 const ops = require('../services/graphOps');
+const { createRunEngine } = require('../services/runEngine');
 
-function createAssetsRouter({ rootDir, store: givenStore } = {}) {
+function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
   const router = express.Router();
   const store = givenStore || createAssetStore(rootDir);
   const catalog = createNodeCatalog(rootDir);
+  const runs = createRunEngine({ rootDir, store, catalog, configRef });
 
   // Wrap a handler so StoreError / CatalogError become clean API errors.
   const h = (fn) => (req, res) => {
     try {
       const out = fn(req, res);
+      if (out !== undefined && !res.headersSent) ok(res, out);
+    } catch (e) {
+      if (e.code && e.status) return err(res, e.code, e.message, e.status, e.details);
+      console.error('[assets api]', e);
+      return err(res, 'INTERNAL', e.message, 500);
+    }
+  };
+
+  const ha = (fn) => async (req, res) => {
+    try {
+      const out = await fn(req, res);
       if (out !== undefined && !res.headersSent) ok(res, out);
     } catch (e) {
       if (e.code && e.status) return err(res, e.code, e.message, e.status, e.details);
@@ -149,6 +164,57 @@ function createAssetsRouter({ rootDir, store: givenStore } = {}) {
       op: 'disconnect',
     });
     return { version: graph.version, deleted: result.id };
+  }));
+
+  // ── Runs ──────────────────────────────────────
+  // POST G/run { nodes?, force?, dryRun?, wait = true, timeout = 600 }
+  // Waits for the run by default and returns the finished record (200). If it
+  // is still going after `timeout` seconds — or wait is false — returns the
+  // record so far (202); poll GET …/runs/:runId.
+  router.post(`${G}/run`, ha(async (req, res) => {
+    const { nodes, force, dryRun, wait = true, timeout = 600 } = req.body || {};
+    const { record, done } = runs.startRun(...g(req), { nodes, force, dryRun });
+    if (!wait) return ok(res, record, 202);
+    let timer;
+    const finished = await Promise.race([done.then(() => true), new Promise((r) => { timer = setTimeout(() => r(false), Math.max(1, Number(timeout) || 600) * 1000); })]);
+    clearTimeout(timer);
+    const rec = runs.getRun(req.params.pid, req.params.aid, record.id);
+    if (finished) rec.outputDetails = outputsById(req.params.pid, req.params.aid, rec.outputs);
+    return ok(res, rec, finished ? 200 : 202);
+  }));
+
+  const A = '/api/projects/:pid/assets/:aid';
+  const outputsById = (pid, aid, ids) => {
+    const all = store.getAsset(pid, aid).outputs || [];
+    return ids.map((id) => all.find((o) => o.id === id)).filter(Boolean);
+  };
+
+  router.get(`${A}/runs`, h((req) => runs.listRuns(req.params.pid, req.params.aid, { graphId: req.query.graph, limit: Number(req.query.limit) || 20 })));
+  router.get(`${A}/runs/:rid`, h((req) => {
+    const rec = runs.getRun(req.params.pid, req.params.aid, req.params.rid);
+    rec.outputDetails = outputsById(req.params.pid, req.params.aid, rec.outputs);
+    return rec;
+  }));
+  router.post(`${A}/runs/:rid/cancel`, h((req) => runs.cancelRun(req.params.pid, req.params.aid, req.params.rid)));
+
+  // ── Outputs & files ───────────────────────────
+  // ?approved=true · ?run=<runId> · ?node=<nodeId> · ?kind=image|mesh
+  router.get(`${A}/outputs`, h((req) => {
+    const { approved, run, node, kind } = req.query;
+    return (store.getAsset(req.params.pid, req.params.aid).outputs || []).filter((o) =>
+      (approved === undefined || o.approved === (approved === 'true')) &&
+      (!run || o.provenance?.runId === run) &&
+      (!node || o.provenance?.nodeId === node) &&
+      (!kind || o.kind === kind));
+  }));
+  router.patch(`${A}/outputs/:oid`, h((req) => store.updateOutput(req.params.pid, req.params.aid, req.params.oid, req.body || {})));
+
+  router.get(`${A}/files/:name`, h((req, res) => {
+    const dir = path.join(store.assetDir(req.params.pid, req.params.aid), 'files');
+    const file = path.join(dir, path.basename(req.params.name));
+    if (!fs.existsSync(file)) return err(res, 'NOT_FOUND', `No file ${req.params.name}`, 404);
+    res.sendFile(file);
+    return undefined;
   }));
 
   return router;

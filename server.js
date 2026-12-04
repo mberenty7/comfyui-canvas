@@ -65,7 +65,7 @@ const upload = multer({ dest: UPLOAD_DIR });
 app.use(createTemplatesRouter(__dirname));
 app.use(createComfyRouter({ configRef: () => config, upload, UPLOAD_DIR }));
 app.use(createWorkflowRouter({ rootDir: __dirname, configRef: () => config }));
-app.use(createAssetsRouter({ rootDir: __dirname })); // projects → assets → graphs (see AGENTS.md)
+app.use(createAssetsRouter({ rootDir: __dirname, configRef: () => config })); // projects → assets → graphs (see AGENTS.md)
 
 // ── Config ───────────────────────────────────
 

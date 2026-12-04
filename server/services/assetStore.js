@@ -222,6 +222,35 @@ function createAssetStore(rootDir) {
     events.emit('change', { kind: 'asset', projectId: pid, assetId: aid, op: 'delete' });
   }
 
+  // ── Outputs (produced files, with provenance) ──
+
+  /** Folder holding an asset's files/, runs/ and cache. */
+  function assetDir(pid, aid) {
+    readAsset(pid, aid);
+    return path.dirname(assetFile(pid, aid));
+  }
+
+  function addOutputs(pid, aid, outputs) {
+    if (!outputs.length) return;
+    const asset = readAsset(pid, aid);
+    asset.outputs = [...(asset.outputs || []), ...outputs];
+    writeAsset(pid, asset);
+    events.emit('change', { kind: 'outputs', projectId: pid, assetId: aid, op: 'add', ids: outputs.map((o) => o.id) });
+  }
+
+  // Review fields only; provenance is immutable.
+  function updateOutput(pid, aid, oid, { approved, note, tags } = {}) {
+    const asset = readAsset(pid, aid);
+    const out = (asset.outputs || []).find((o) => o.id === oid);
+    if (!out) throw new StoreError('NOT_FOUND', `Output ${oid} not found on asset ${aid}`, 404);
+    if (approved !== undefined) out.approved = Boolean(approved);
+    if (note !== undefined) out.note = String(note);
+    if (tags !== undefined) out.tags = cleanMeta({ tags }).tags;
+    writeAsset(pid, asset);
+    events.emit('change', { kind: 'outputs', projectId: pid, assetId: aid, op: 'update', ids: [oid] });
+    return out;
+  }
+
   // ── Graphs ────────────────────────────────────
 
   function pickGraph(asset, gid) {
@@ -314,6 +343,10 @@ function createAssetStore(rootDir) {
     getAsset,
     updateAsset,
     deleteAsset,
+    assetDir,
+    addOutputs,
+    updateOutput,
+    writeJsonAtomic,
     createGraph,
     getGraph,
     mutateGraph,
