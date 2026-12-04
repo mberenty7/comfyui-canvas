@@ -17,6 +17,7 @@ const uploads = new Map(); // name → Buffer
 const outputs = new Map(); // filename → Buffer
 const prompts = new Map(); // id → { workflow, outputs, doneAt }
 let counter = 0;
+let delayMs = 200; // how long each prompt "renders"; POST /_mock/delay {ms} to change
 
 // ── Minimal PNG encoder ────────────────────────
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -107,7 +108,7 @@ http
         outputs.set(filename, png(64, 64, [hash[0], hash[1], hash[2]]));
         out[nid] = { images: [{ filename, subfolder: '', type: 'output' }] };
       }
-      prompts.set(id, { workflow: wf, outputs: out, doneAt: Date.now() + 200 });
+      prompts.set(id, { workflow: wf, outputs: out, doneAt: Date.now() + delayMs });
       return json(res, 200, { prompt_id: id, number: counter, node_errors: {} });
     }
 
@@ -126,6 +127,10 @@ http
       return res.end(buf);
     }
 
+    if (url.pathname === '/_mock/delay' && req.method === 'POST') {
+      delayMs = Number(JSON.parse((await readBody(req)).toString()).ms) || 0;
+      return json(res, 200, { delayMs });
+    }
     if (url.pathname === '/_mock/prompts') return json(res, 200, [...prompts.values()].map((p) => p.workflow));
     json(res, 404, { error: `mock has no ${url.pathname}` });
   })

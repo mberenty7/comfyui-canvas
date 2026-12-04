@@ -288,9 +288,27 @@ tool(
   },
 );
 
+// MCP clients often time out a tool call after ~60 s, while a real ComfyUI batch
+// can take minutes. So tools wait at most WAIT_S, then hand back the run id; the
+// run keeps going on the server and get_run (wait) picks it up.
+const WAIT_S = Number(process.env.CANVAS_TOOL_WAIT || 45);
+
+async function finishRun(projectId, assetId, r, showResults = true) {
+  const out = [text(fmtRun(r))];
+  if (r.dryRun) {
+    for (const [id, n] of Object.entries(r.nodes)) if (n.workflows?.length) out.push(text(`ComfyUI workflow for ${id} (first of ${n.workflows.length}):\n${JSON.stringify(n.workflows[0], null, 1)}`));
+  } else if (r.status === 'running' || r.status === 'queued') {
+    const progress = Object.entries(r.nodes || {}).filter(([, n]) => n.progress).map(([id, n]) => `${id} ${n.progress}`).join(', ');
+    out.push(text(`Still running${progress ? ` (${progress})` : ''} — call get_run with runId "${r.id}" and wait:true to wait for it and see the results.`));
+  } else if (showResults && r.outputs?.length) {
+    out.push(...(await contactSheet(projectId, assetId, { outputs: r.outputs.slice(0, 32).join(',') })));
+  }
+  return out;
+}
+
 tool(
   'run_graph',
-  'Run an asset graph on the server (ComfyUI / Flux API calls included) and return the run summary plus a contact sheet of what it produced. Unchanged Generate nodes reuse cached results. Use dryRun to see the exact ComfyUI workflows without spending anything.',
+  `Run an asset graph on the server (ComfyUI / Flux API calls included) and return the run summary plus a contact sheet of what it produced. Unchanged Generate nodes reuse cached results. Use dryRun to see the exact ComfyUI workflows without spending anything. Waits up to ${WAIT_S}s; longer runs keep going on the server — then call get_run with wait:true.`,
   {
     projectId: ID,
     assetId: ID,
@@ -298,29 +316,29 @@ tool(
     nodes: z.array(z.string()).optional().describe('node ids to produce (default: every Generate node); only their upstream runs'),
     force: z.union([z.boolean(), z.array(z.string())]).optional().describe('true or node ids: ignore the cache'),
     dryRun: z.boolean().optional(),
-    timeout: z.number().optional().describe('seconds to wait (default 600); longer runs return early, check with get_run'),
     showResults: z.boolean().default(true).describe('include a contact sheet of the outputs'),
   },
   async ({ projectId, assetId, graphId, showResults, ...body }) => {
-    const r = await api('POST', `${G(projectId, assetId, graphId)}/run`, body);
-    const out = [text(fmtRun(r))];
-    if (r.dryRun) {
-      for (const [id, n] of Object.entries(r.nodes)) if (n.workflows?.length) out.push(text(`ComfyUI workflow for ${id} (first of ${n.workflows.length}):\n${JSON.stringify(n.workflows[0], null, 1)}`));
-    } else if (r.status === 'running') {
-      out.push(text(`Still running — call get_run with runId ${r.id}.`));
-    } else if (showResults && r.outputs?.length) {
-      out.push(...(await contactSheet(projectId, assetId, { outputs: r.outputs.slice(0, 32).join(',') })));
-    }
-    return out;
+    const r = await api('POST', `${G(projectId, assetId, graphId)}/run`, { ...body, timeout: WAIT_S });
+    return finishRun(projectId, assetId, r, showResults);
   },
 );
 
 tool(
   'get_run',
-  'A run record: per-node status, timings, errors, warnings and outputs. Omit runId to list recent runs.',
-  { projectId: ID, assetId: ID, runId: z.string().optional(), graphId: z.string().optional() },
-  async ({ projectId, assetId, runId, graphId }) => {
-    if (runId) return fmtRun(await api('GET', `${A(projectId, assetId)}/runs/${runId}`));
+  `A run record: per-node status, timings, errors, warnings and outputs (with a contact sheet once finished). wait:true waits up to ${WAIT_S}s for a running run to finish — call again if it is still going. Omit runId to list recent runs.`,
+  { projectId: ID, assetId: ID, runId: z.string().optional(), graphId: z.string().optional(), wait: z.boolean().default(false) },
+  async ({ projectId, assetId, runId, graphId, wait }) => {
+    if (runId) {
+      const url = `${A(projectId, assetId)}/runs/${runId}`;
+      let r = await api('GET', url);
+      const until = Date.now() + WAIT_S * 1000;
+      while (wait && (r.status === 'running' || r.status === 'queued') && Date.now() < until) {
+        await new Promise((res) => setTimeout(res, 2000));
+        r = await api('GET', url);
+      }
+      return finishRun(projectId, assetId, r);
+    }
     const runs = await api('GET', `${A(projectId, assetId)}/runs${graphId ? `?graph=${graphId}` : ''}`);
     return runs.map((r) => `${r.id} ${r.status} · ${r.graphId} v${r.graphVersion} · ${r.outputs.length} outputs · ${r.startedAt}`).join('\n') || 'No runs yet.';
   },

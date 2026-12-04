@@ -85,6 +85,24 @@ try {
   const again = await call('run_graph', ids);
   check('re-run is cached', again.text.includes('generate: cached'), again.text);
 
+  // A slow render (longer than the tool's wait): run_graph hands back the run id,
+  // get_run wait:true picks it up — what happens with real ComfyUI batches.
+  const COMFY = process.env.COMFY_URL || 'http://localhost:8189';
+  await fetch(`${COMFY}/_mock/delay`, { method: 'POST', body: JSON.stringify({ ms: 4000 }) });
+  try {
+    const slow = await call('run_graph', { ...ids, force: true });
+    const rid = slow.text.match(/run (r_[0-9a-f]+)/)?.[1];
+    check('a run longer than the tool wait returns early with the run id', slow.text.includes('Still running') && rid, slow.text);
+    let waited;
+    for (let i = 0; i < 10; i++) {
+      waited = await call('get_run', { ...ids, runId: rid, wait: true });
+      if (!waited.text.includes('Still running')) break;
+    }
+    check('get_run wait:true finishes and shows the contact sheet', waited.text.includes('succeeded') && waited.images.length === 1, waited.text);
+  } finally {
+    await fetch(`${COMFY}/_mock/delay`, { method: 'POST', body: JSON.stringify({ ms: 200 }) });
+  }
+
   const runs = await call('get_run', ids);
   check('get_run lists runs', runs.text.split('\n').length >= 3, runs.text);
 
