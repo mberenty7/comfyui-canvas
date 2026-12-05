@@ -3,7 +3,7 @@ import { Icon } from '../icons';
 import { ASSET_STATUSES, STATUS_LABEL, assetsApi, type Asset, type AssetStatus, type AssetSummary, type Category, type Project, type RunRecord } from '../assetsApi';
 import { navigate, type Route } from '../route';
 import { importCanvasAsAsset, notify, scratchFile, useDoc } from '../sync';
-import { AssetDetails, StatusPill, StatusSelect, Thumb, cancelRun, timeAgo, type AssetPatch } from '../panels/assetParts';
+import { AssetDetails, StatusSelect, Thumb, cancelRun, timeAgo, type AssetPatch } from '../panels/assetParts';
 import type { CanvasFileV2 } from '../types';
 
 type View = 'list' | 'grid';
@@ -229,27 +229,58 @@ function AssetTable({
   );
 }
 
-function AssetGrid({ assets, categories, selected, onSelect, onOpen }: { assets: AssetSummary[]; categories: Category[]; selected: string | null; onSelect: (id: string) => void; onOpen: (id: string) => void }) {
+type ThumbSize = 's' | 'm' | 'l';
+
+function AssetCard({ a, categories, showType, selected, onSelect, onOpen, onStatus }: { a: AssetSummary; categories: Category[]; showType: boolean; selected: boolean; onSelect: (id: string) => void; onOpen: (id: string) => void; onStatus: (a: AssetSummary, s: AssetStatus) => void }) {
+  const type = categories.find((c) => c.id === a.kind)?.name ?? (a.kind || 'Uncategorized');
   return (
-    <div className="tr-grid">
-      {assets.map((a) => (
-        <div key={a.id} data-id={a.id} className={`tr-card${selected === a.id ? ' selected' : ''}`} onClick={() => onSelect(a.id)} onDoubleClick={() => onOpen(a.id)}>
-          <div className="tr-card-img">
-            <Thumb src={a.thumb} name={a.name} kind={a.kind} size="100%" />
-            <div className="tr-card-badges">
-              <StatusPill status={a.status} />
-              {a.approvedCount > 0 && (
-                <span className="tr-approved tr-badge">
-                  <Icon name="star" size={11} fill /> {a.approvedCount}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="tr-card-name">{a.name}</div>
-          <div className="tr-card-meta">
-            {categories.find((c) => c.id === a.kind)?.name ?? (a.kind || 'Uncategorized')} · {a.outputCount} output{a.outputCount === 1 ? '' : 's'}
-          </div>
+    <div data-id={a.id} className={`tr-card${selected ? ' selected' : ''}`} onClick={() => onSelect(a.id)} onDoubleClick={() => onOpen(a.id)} title={a.description || undefined}>
+      <div className="tr-card-img">
+        <Thumb src={a.thumb} name={a.name} kind={a.kind} size="100%" />
+        <div className="tr-card-badges">
+          <StatusSelect value={a.status} onChange={(s) => onStatus(a, s)} />
+          {a.approvedCount > 0 && (
+            <span className="tr-approved tr-badge" title={`${a.approvedCount} approved output${a.approvedCount === 1 ? '' : 's'}`}>
+              <Icon name="star" size={11} fill /> {a.approvedCount}
+            </span>
+          )}
         </div>
+        <button
+          className="tr-card-open"
+          title="Open graph"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen(a.id);
+          }}
+        >
+          <Icon name="graph" size={14} /> Open
+        </button>
+      </div>
+      <div className="tr-card-name">{a.name}</div>
+      <div className="tr-card-meta">
+        {showType && <>{type} · </>}
+        {a.outputCount} output{a.outputCount === 1 ? '' : 's'}
+        {a.graphs.length > 1 && <> · {a.graphs.length} graphs</>} · {timeAgo(a.updatedAt)}
+      </div>
+      {a.tags.length > 0 && (
+        <div className="tr-card-tags">
+          {a.tags.slice(0, 3).map((t) => (
+            <span key={t} className="tr-tag">
+              #{t}
+            </span>
+          ))}
+          {a.tags.length > 3 && <span className="tr-tag">+{a.tags.length - 3}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssetGrid({ assets, size, ...card }: { assets: AssetSummary[]; size: ThumbSize; categories: Category[]; showType: boolean; selected: string | null; onSelect: (id: string) => void; onOpen: (id: string) => void; onStatus: (a: AssetSummary, s: AssetStatus) => void }) {
+  return (
+    <div className={`tr-grid tr-grid-${size}`}>
+      {assets.map((a) => (
+        <AssetCard key={a.id} a={a} {...card} selected={card.selected === a.id} />
       ))}
     </div>
   );
@@ -258,7 +289,16 @@ function AssetGrid({ assets, categories, selected, onSelect, onOpen }: { assets:
 // ── Page ──────────────────────────────────────
 
 export function ProjectPage({ project, route }: { project: Project; route: Extract<Route, { name: 'project' }> }) {
-  const [view, setView] = useState<View>(() => readPref('tr-view', 'list'));
+  const [view, setView] = useState<View>(() => readPref('tr-view-v2', 'grid'));
+  const [thumbSize, setThumbSize] = useState<ThumbSize>(() => readPref('tr-thumb', 'm'));
+  const pickView = (v: View) => {
+    setView(v);
+    localStorage.setItem('tr-view-v2', v);
+  };
+  const pickSize = (z: ThumbSize) => {
+    setThumbSize(z);
+    localStorage.setItem('tr-thumb', z);
+  };
   const [query, setQuery] = useState('');
   const [statuses, setStatuses] = useState<Set<AssetStatus>>(new Set());
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'updated', dir: -1 });
@@ -307,6 +347,15 @@ export function ProjectPage({ project, route }: { project: Project; route: Extra
     return [...list].sort((a, b) => cmp[sort.key](a, b) * sort.dir);
   }, [pageAssets, query, statuses, sort]);
 
+  // "All assets" in grid view: one section per asset type, in the project's order.
+  const groups = useMemo(() => {
+    if (route.category !== 'all' || view !== 'grid') return null;
+    const out = project.categories.map((c) => ({ id: c.id, name: c.name, items: visible.filter((a) => a.kind === c.id) }));
+    out.push({ id: 'uncategorized', name: 'Uncategorized', items: visible.filter((a) => !catIds.has(a.kind)) });
+    return out.filter((g) => g.items.length);
+  }, [route.category, view, project.categories, visible, catIds]);
+  const navList = useMemo(() => (groups ? groups.flatMap((g) => g.items) : visible), [groups, visible]);
+
   const select = useCallback((aid: string | null) => navigate({ ...route, selected: aid }, { replace: true }), [route]);
   const open = useCallback((aid: string) => navigate({ name: 'graph', pid: project.id, aid, gid: 'main' }), [project.id]);
 
@@ -319,8 +368,9 @@ export function ProjectPage({ project, route }: { project: Project; route: Extra
       else if (e.key === 'Enter' && route.selected) open(route.selected);
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        const i = visible.findIndex((a) => a.id === route.selected);
-        const next = visible[Math.max(0, Math.min(visible.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+        const i = navList.findIndex((a) => a.id === route.selected);
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        const next = navList[Math.max(0, Math.min(navList.length - 1, i + step))];
         if (next) {
           select(next.id);
           document.querySelector(`[data-id="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -329,7 +379,7 @@ export function ProjectPage({ project, route }: { project: Project; route: Extra
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [route.selected, visible, select, open]);
+  }, [route.selected, navList, select, open]);
 
   async function createAsset(andOpen: boolean) {
     if (!creating?.name.trim()) return;
@@ -452,12 +502,21 @@ export function ProjectPage({ project, route }: { project: Project; route: Extra
             <option value="kind:1">Type</option>
             <option value="outputs:-1">Most outputs</option>
           </select>
+          {view === 'grid' && (
+            <div className="st-seg tr-size-toggle" title="Thumbnail size">
+              {(['s', 'm', 'l'] as const).map((z) => (
+                <button key={z} className={thumbSize === z ? 'active' : ''} onClick={() => pickSize(z)}>
+                  {z.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="st-seg tr-view-toggle">
-            <button className={view === 'list' ? 'active' : ''} onClick={() => { setView('list'); localStorage.setItem('tr-view', 'list'); }} title="List">
-              <Icon name="prompt" size={14} />
-            </button>
-            <button className={view === 'grid' ? 'active' : ''} onClick={() => { setView('grid'); localStorage.setItem('tr-view', 'grid'); }} title="Thumbnails">
+            <button className={view === 'grid' ? 'active' : ''} onClick={() => pickView('grid')} title="Thumbnails">
               <Icon name="gallery" size={14} />
+            </button>
+            <button className={view === 'list' ? 'active' : ''} onClick={() => pickView('list')} title="List">
+              <Icon name="prompt" size={14} />
             </button>
           </div>
         </div>
@@ -515,7 +574,23 @@ export function ProjectPage({ project, route }: { project: Project; route: Extra
               onStatus={setStatus}
             />
           ) : (
-            <AssetGrid assets={visible} categories={project.categories} selected={route.selected} onSelect={select} onOpen={open} />
+            groups ? (
+              groups.map((g) => (
+                <section key={g.id} className="tr-group">
+                  <div className="tr-group-head">
+                    <h2>
+                      {g.name} <span>{g.items.length}</span>
+                    </h2>
+                    <button className="st-btn st-btn-ghost st-btn-sm" onClick={() => navigate({ name: 'project', pid: project.id, category: g.id, selected: null })}>
+                      View all <Icon name="chevronRight" size={12} />
+                    </button>
+                  </div>
+                  <AssetGrid assets={g.items} size={thumbSize} categories={project.categories} showType={false} selected={route.selected} onSelect={select} onOpen={open} onStatus={setStatus} />
+                </section>
+              ))
+            ) : (
+              <AssetGrid assets={visible} size={thumbSize} categories={project.categories} showType={!category} selected={route.selected} onSelect={select} onOpen={open} onStatus={setStatus} />
+            )
           )}
           <div className="tr-footnote">Click to inspect · double-click or Enter to open the graph · ↑↓ to move</div>
         </div>

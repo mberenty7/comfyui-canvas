@@ -190,7 +190,8 @@ fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-onl
 - **Project page** (`#/p/<pid>/c/<category>`) — one page per asset type (the project's
   `categories`; an asset's `kind` is its category id, editable per project via
   `PATCH /api/projects/:pid {categories:[{id,name}]}`), plus All and Uncategorized.
-  List view (sortable, inline status) or thumbnail grid. Single click → detail panel
+  Thumbnail grid by default (S/M/L sizes, inline status, "All" grouped by type), list view
+  optional. Single click → detail panel
   (tracker fields, graphs, runs, outputs/approval); double-click or Enter → graph editor.
 - **Graph editor** (`#/p/<pid>/a/<aid>/g/<gid>`) — autosaves to the server (`PUT G` with
   `expectedVersion`) and listens on `/ws` (`server/services/liveSync.js`): agent edits
