@@ -109,7 +109,7 @@ function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
   }));
 
   // Whole-graph save (the UI's autosave). Requires expectedVersion.
-  router.put(G, h((req) => store.saveGraph(...g(req), req.body || {})));
+  router.put(G, h((req) => store.saveGraph(...g(req), { ...(req.body || {}), by: req.get('X-Client-Id') || undefined })));
 
   // Batch of ops, applied atomically. The quickest way for an agent to build a graph.
   router.post(`${G}/ops`, h((req) => {

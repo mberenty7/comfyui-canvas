@@ -16,6 +16,7 @@ export default defineConfig({
     // Forward API + asset requests to the existing Express server.
     proxy: {
       '/api': 'http://localhost:3002',
+      '/ws': { target: 'ws://localhost:3002', ws: true },
       '/uploads': 'http://localhost:3002',
       '/models': 'http://localhost:3002',
       '/shaders': 'http://localhost:3002',

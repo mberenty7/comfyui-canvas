@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { groupedNodeKinds, createNodeAt, type NodeKind } from '../nodeActions';
+import { Icon } from '../icons';
 
 /** Toolbar "➕ Add Node" dropdown — replaces the individual node buttons. */
 export function AddNodeMenu() {
@@ -25,7 +26,9 @@ export function AddNodeMenu() {
 
   return (
     <div className="cv-dropdown" ref={ref}>
-      <button onClick={() => setOpen((o) => !o)}>➕ Add Node ▾</button>
+      <button className="st-btn" onClick={() => setOpen((o) => !o)} title="Add a node (or press Tab)">
+        <Icon name="plus" /> Add node <Icon name="chevronDown" size={12} />
+      </button>
       {open && (
         <div className="cv-dropdown-menu">
           {groupedNodeKinds().map((group) => (

@@ -8,6 +8,8 @@ const createTemplatesRouter = require('./server/routes/templates');
 const createComfyRouter = require('./server/routes/comfy');
 const createWorkflowRouter = require('./server/routes/workflow');
 const createAssetsRouter = require('./server/routes/assets');
+const { createAssetStore } = require('./server/services/assetStore');
+const { attachLiveSync } = require('./server/services/liveSync');
 const multer = require('multer');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -65,7 +67,8 @@ const upload = multer({ dest: UPLOAD_DIR });
 app.use(createTemplatesRouter(__dirname));
 app.use(createComfyRouter({ configRef: () => config, upload, UPLOAD_DIR }));
 app.use(createWorkflowRouter({ rootDir: __dirname, configRef: () => config }));
-app.use(createAssetsRouter({ rootDir: __dirname, configRef: () => config })); // projects → assets → graphs (see AGENTS.md)
+const assetStore = createAssetStore(__dirname);
+app.use(createAssetsRouter({ rootDir: __dirname, configRef: () => config, store: assetStore })); // projects → assets → graphs (see AGENTS.md)
 
 // ── Config ───────────────────────────────────
 
@@ -1021,7 +1024,10 @@ app.post('/api/blockout/stylize', async (req, res) => {
 });
 // ── Start ────────────────────────────────────
 
-app.listen(PORT, '0.0.0.0', () => {
+const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Canvas server: http://localhost:${PORT}`);
   console.log(`ComfyUI backend: ${config.comfyUrl}`);
 });
+
+// Live sync for the canvas (agent edits + run progress appear as they happen).
+attachLiveSync(httpServer, assetStore.events);

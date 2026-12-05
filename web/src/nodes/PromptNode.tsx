@@ -14,6 +14,7 @@ export function PromptNode({ data, selected }: NodeProps) {
     <div className={`cv-node cv-node-prompt${selected ? ' selected' : ''}`}>
       <div className="cv-node-type">Prompt</div>
       <div className="cv-node-label">{d.label || ''}</div>
+      {d.positive ? <div className="st-node-snippet">{d.positive}</div> : null}
       <Handle id={OUTPUT_HANDLE} type="source" position={Position.Right} className="cv-handle cv-handle-prompt" />
     </div>
   );

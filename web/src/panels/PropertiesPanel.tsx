@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCanvasStore } from '../store';
 import { runGenerate } from '../generate';
+import { useDoc, runOnServer } from '../sync';
 import { WORKFLOW_HANDLE, MODEL_HANDLE, IMAGE_HANDLE } from '../ports';
 import { useViewer3D } from '../viewer3d';
 import { useMaskEditor } from '../maskEditor';
@@ -489,8 +490,8 @@ function GenerateProperties({
         </div>
       )}
       <div className="prop-section">
-        <button className="generate-btn" disabled={running} onClick={() => runGenerate(id)}>
-          {running ? '⏳ Running…' : '▶ Generate'}
+        <button className="generate-btn" disabled={running} onClick={() => (useDoc.getState().doc ? runOnServer([id]) : runGenerate(id))}>
+          {running ? '⏳ Running…' : useDoc.getState().doc ? '▶ Generate (server)' : '▶ Generate'}
         </button>
       </div>
     </>

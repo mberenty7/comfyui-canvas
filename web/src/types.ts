@@ -103,6 +103,9 @@ export interface GenerateNodeData {
 export interface GenStatus {
   state: 'idle' | 'running' | 'done' | 'error';
   text: string;
+  /** Server runs (asset mode): the outputs this node produced. */
+  results?: { id: string; url: string }[];
+  runId?: string;
 }
 
 export interface ModelNodeData {

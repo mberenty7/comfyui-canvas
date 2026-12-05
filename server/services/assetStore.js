@@ -90,9 +90,13 @@ function createAssetStore(rootDir) {
       .filter((aid) => ID_RE.test(aid) && fs.existsSync(assetFile(pid, aid)))
       .map((aid) => {
         const a = readJson(assetFile(pid, aid), `Asset ${aid}`);
+        // Thumbnail: newest approved image, else newest image.
+        const imgs = (a.outputs || []).filter((o) => o.kind === 'image');
+        const thumbOut = [...imgs].reverse().find((o) => o.approved) || imgs[imgs.length - 1];
         return {
           id: a.id,
           name: a.name,
+          thumb: thumbOut ? thumbOut.url : null,
           kind: a.kind || '',
           status: a.status || 'draft',
           tags: a.tags || [],
@@ -296,7 +300,7 @@ function createAssetStore(rootDir) {
    * place and may throw a StoreError to reject the change (nothing is written).
    * Returns { graph, result } where result is whatever the mutator returned.
    */
-  function mutateGraph(pid, aid, gid, mutator, { expectedVersion, op = 'edit' } = {}) {
+  function mutateGraph(pid, aid, gid, mutator, { expectedVersion, op = 'edit', by } = {}) {
     const asset = readAsset(pid, aid);
     const graph = pickGraph(asset, gid);
     checkVersion(graph, expectedVersion);
@@ -307,12 +311,12 @@ function createAssetStore(rootDir) {
     draft.updatedAt = now();
     asset.graphs[gid] = draft;
     writeAsset(pid, asset);
-    events.emit('change', { kind: 'graph', projectId: pid, assetId: aid, graphId: gid, version: draft.version, op });
+    events.emit('change', { kind: 'graph', projectId: pid, assetId: aid, graphId: gid, version: draft.version, op, ...(by ? { by } : {}) });
     return { graph: draft, result };
   }
 
   /** Replace a graph's nodes/edges wholesale (UI autosave). Requires expectedVersion. */
-  function saveGraph(pid, aid, gid, { nodes, edges, expectedVersion }) {
+  function saveGraph(pid, aid, gid, { nodes, edges, expectedVersion, by }) {
     if (expectedVersion === undefined || expectedVersion === null) {
       throw new StoreError('VERSION_REQUIRED', 'Whole-graph saves must send expectedVersion (the version you loaded).', 400);
     }
@@ -327,7 +331,7 @@ function createAssetStore(rootDir) {
         g.nodes = nodes;
         g.edges = edges;
       },
-      { expectedVersion, op: 'save' },
+      { expectedVersion, op: 'save', by },
     ).graph;
   }
 

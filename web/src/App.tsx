@@ -14,7 +14,10 @@ import '@xyflow/react/dist/style.css';
 import { useCanvasStore } from './store';
 import { useUI } from './ui';
 import { nodeTypes } from './nodes';
-import { Toolbar } from './panels/Toolbar';
+import { TopBar } from './panels/TopBar';
+import { LibraryPanel } from './panels/LibraryPanel';
+import { Toasts } from './panels/Toasts';
+import { initSync, useDoc } from './sync';
 import { PropertiesPanel } from './panels/PropertiesPanel';
 import { LogPanel } from './panels/LogPanel';
 import { QuickAdd } from './panels/QuickAdd';
@@ -31,9 +34,6 @@ import { useViewer3D } from './viewer3d';
 import { isValidConnection as checkConnection, MODEL_HANDLE } from './ports';
 import type { ModelNodeData } from './types';
 import { uploadImageFile, uploadModelFile, uploadReferenceFile } from './nodeActions';
-import type { CanvasFileV2 } from './types';
-
-const AUTOSAVE_KEY = 'comfyui-canvas-autosave';
 
 function Canvas() {
   const rf = useReactFlow();
@@ -76,38 +76,21 @@ function Canvas() {
   const promptsOpen = useUI((s) => s.promptsOpen);
   const galleryOpen = useUI((s) => s.galleryOpen);
 
-  const restored = useRef(false);
+  const libraryOpen = useUI((s) => s.libraryOpen);
+  const fitNonce = useDoc((s) => s.fitNonce);
 
-  // Restore from the shared autosave key on first mount.
+  // Load the last document (an asset from the server, or the local Scratch
+  // canvas) and keep it in sync — see sync.ts.
   useEffect(() => {
-    if (restored.current) return;
-    restored.current = true;
-    try {
-      const saved = localStorage.getItem(AUTOSAVE_KEY);
-      if (saved) useCanvasStore.getState().deserialize(JSON.parse(saved) as CanvasFileV2);
-    } catch (err) {
-      console.error('Autosave restore failed:', err);
-    }
+    initSync();
   }, []);
 
-  // Debounced autosave on any store change.
+  // Fit the view whenever a document is opened.
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsub = useCanvasStore.subscribe(() => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        try {
-          localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(useCanvasStore.getState().serialize()));
-        } catch (err) {
-          console.warn('Autosave failed:', err);
-        }
-      }, 1000);
-    });
-    return () => {
-      if (timer) clearTimeout(timer);
-      unsub();
-    };
-  }, []);
+    if (!fitNonce) return;
+    const t = setTimeout(() => rf.fitView({ duration: 250, maxZoom: 1.1, padding: 0.2 }), 60);
+    return () => clearTimeout(t);
+  }, [fitNonce, rf]);
 
   // Keyboard: Tab → enter selected group else quick-add; Ctrl/Cmd+D → duplicate;
   // Esc → close menus, else exit the current group.
@@ -249,9 +232,9 @@ function Canvas() {
 
   return (
     <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Toolbar />
+      <TopBar />
       <div
-        className="cv-content"
+        className={`cv-content${libraryOpen ? ' has-dock' : ''}`}
         onDrop={onDrop}
         onDragOver={(e) => {
           e.preventDefault();
@@ -324,8 +307,10 @@ function Canvas() {
       <MaskEditor />
       <PaintModal />
       <Viewer3DModal />
+      {libraryOpen && <LibraryPanel />}
       {promptsOpen && <PromptLibrary />}
       {galleryOpen && <Gallery />}
+      <Toasts />
       </div>
     </div>
   );

@@ -73,6 +73,9 @@ The REST API below is what the tools call; use it directly from scripts.
 | `server/routes/{templates,comfy,workflow}.js` | ComfyUI workflow templates and calls |
 | `templates/<id>/` | ComfyUI workflows exposed as `workflow` nodes (`template.json` + API-format workflow) |
 | `web/src/` | React Flow canvas (TypeScript). `ports.ts` = client socket rules, `nodes/` = node UIs |
+| `web/src/sync.ts` | Canvas ↔ server sync: open/autosave assets, live merge, server runs |
+| `web/src/panels/LibraryPanel.tsx`, `TopBar.tsx` | Asset tracker dock and app shell |
+| `server/services/liveSync.js` | `/ws` broadcast of every store change |
 
 ## The agent API
 
@@ -178,10 +181,20 @@ fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-onl
   `POST /api/references`, 3D models with `POST /api/models/upload` (field `model`), then put
   the returned url/name into the node's settings.
 
+## The canvas (web UI)
+
+`http://localhost:3002/` — the Library dock (left) lists projects and assets with status,
+kind, tags and thumbnails; opening an asset loads its graph on the canvas. In asset mode
+the canvas autosaves to the server (`PUT G` with `expectedVersion`) and listens on the
+`/ws` WebSocket (`server/services/liveSync.js`): agent edits merge in live (three-way,
+node by node — `web/src/sync.ts`), Run / ▶ Generate run on the server and stream progress
+and results back, and outputs can be approved, annotated and placed on the canvas. The old
+local canvas is still there as **Scratch** (browser storage); "Scratch → asset" and
+"Import files" turn existing canvases into assets.
+
 ## Not built yet (roadmap)
 
-1. **Canvas on the store** — the browser UI opens assets from the server and live-syncs
-   (agent edits and run results appear on screen as they happen).
-2. **Headless pixel nodes** — Grade, Overlay, Color Pick, Grid Join computed on the server.
-3. **Generic ComfyUI node** — run any API-format ComfyUI workflow, alongside curated templates.
-4. **Engine bridges** — export an asset's approved outputs into a game project.
+1. **Headless pixel nodes** — Grade, Overlay, Color Pick, Grid Join computed on the server.
+2. **Generic ComfyUI node** — run any API-format ComfyUI workflow, alongside curated templates.
+3. **Engine bridges** — export an asset's approved outputs into a game project.
+4. **Asset briefs as checks, versions, recipes-as-examples** — see the design notes in chat history.

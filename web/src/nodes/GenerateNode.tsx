@@ -28,6 +28,14 @@ export function GenerateNode({ id, data, selected }: NodeProps) {
       <div className="cv-node-type" style={{ color: '#4caf50' }}>Generate</div>
       <div className="cv-node-status">{status?.text || 'Ready'}</div>
       {d.label ? <div className="cv-node-sublabel">{d.label}</div> : null}
+      {status?.results && status.results.length > 0 && (
+        <div className="st-gen-results">
+          {status.results.slice(0, 4).map((r) => (
+            <img key={r.id} src={r.url} alt="" draggable={false} />
+          ))}
+          {status.results.length > 4 && <span>+{status.results.length - 4}</span>}
+        </div>
+      )}
 
       <Handle id={WORKFLOW_HANDLE} type="target" position={Position.Left} className="cv-handle cv-handle-image" />
       <Handle id={OUTPUT_HANDLE} type="source" position={Position.Right} className="cv-handle cv-handle-generate" />
