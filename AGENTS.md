@@ -74,7 +74,9 @@ The REST API below is what the tools call; use it directly from scripts.
 | `templates/<id>/` | ComfyUI workflows exposed as `workflow` nodes (`template.json` + API-format workflow) |
 | `web/src/` | React Flow canvas (TypeScript). `ports.ts` = client socket rules, `nodes/` = node UIs |
 | `web/src/sync.ts` | Canvas ↔ server sync: open/autosave assets, live merge, server runs |
-| `web/src/panels/LibraryPanel.tsx`, `TopBar.tsx` | Asset tracker dock and app shell |
+| `web/src/tracker/` | Tracker pages: projects home, asset-type pages, detail panel |
+| `web/src/panels/assetParts.tsx`, `AssetDock.tsx`, `TopBar.tsx` | Shared asset UI, editor side panel, editor top bar |
+| `web/src/route.ts` | Hash routes for every page |
 | `server/services/liveSync.js` | `/ws` broadcast of every store change |
 
 ## The agent API
@@ -181,16 +183,24 @@ fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-onl
   `POST /api/references`, 3D models with `POST /api/models/upload` (field `model`), then put
   the returned url/name into the node's settings.
 
-## The canvas (web UI)
+## The web UI
 
-`http://localhost:3002/` — the Library dock (left) lists projects and assets with status,
-kind, tags and thumbnails; opening an asset loads its graph on the canvas. In asset mode
-the canvas autosaves to the server (`PUT G` with `expectedVersion`) and listens on the
-`/ws` WebSocket (`server/services/liveSync.js`): agent edits merge in live (three-way,
-node by node — `web/src/sync.ts`), Run / ▶ Generate run on the server and stream progress
-and results back, and outputs can be approved, annotated and placed on the canvas. The old
-local canvas is still there as **Scratch** (browser storage); "Scratch → asset" and
-"Import files" turn existing canvases into assets.
+`http://localhost:3002/` is a ShotGrid-style tracker:
+- **Projects home** (`#/`) — project cards with thumbnails and a status breakdown.
+- **Project page** (`#/p/<pid>/c/<category>`) — one page per asset type (the project's
+  `categories`; an asset's `kind` is its category id, editable per project via
+  `PATCH /api/projects/:pid {categories:[{id,name}]}`), plus All and Uncategorized.
+  List view (sortable, inline status) or thumbnail grid. Single click → detail panel
+  (tracker fields, graphs, runs, outputs/approval); double-click or Enter → graph editor.
+- **Graph editor** (`#/p/<pid>/a/<aid>/g/<gid>`) — autosaves to the server (`PUT G` with
+  `expectedVersion`) and listens on `/ws` (`server/services/liveSync.js`): agent edits
+  merge in live (three-way, node by node — `web/src/sync.ts`); Run / ▶ Generate run on the
+  server and stream progress and results back. ← returns to the asset's type page.
+- **Scratch** (`#/scratch`) — the old local canvas (browser storage); "Scratch → asset" and
+  "Import" on a project page turn existing canvases into assets.
+
+An asset can have several graphs (`main` plus e.g. "variants", "texture", "lod"); each is
+its own recipe with its own runs.
 
 ## Not built yet (roadmap)
 

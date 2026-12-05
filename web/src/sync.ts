@@ -22,6 +22,7 @@ import {
   ApiError,
   CLIENT_ID,
   type Asset,
+  type Category,
   type GraphRecord,
   type Output,
   type RunRecord,
@@ -31,7 +32,6 @@ import {
 import type { CanvasFileV2 } from './types';
 
 export const SCRATCH_KEY = 'comfyui-canvas-autosave';
-const DOC_KEY = 'comfyui-canvas-doc';
 
 export interface DocRef {
   projectId: string;
@@ -46,8 +46,12 @@ export interface Toast {
 }
 
 interface DocState {
+  /** What the editor holds: nothing (tracker pages), the Scratch canvas, or an asset graph. */
+  mode: 'none' | 'scratch' | 'asset';
   doc: DocRef | null;
   projectName: string;
+  /** The open project's asset categories. */
+  categories: Category[];
   asset: Asset | null;
   version: number;
   saveState: SaveState;
@@ -55,6 +59,8 @@ interface DocState {
   live: boolean;
   /** Bumped when projects/assets change anywhere, so lists refresh. */
   libraryNonce: number;
+  /** Bumped when any run changes state (for run lists outside the editor). */
+  runNonce: number;
   /** Bumped when the canvas should re-fit (a document was opened). */
   fitNonce: number;
   /** Recent runs of the open asset, newest last. */
@@ -65,14 +71,17 @@ interface DocState {
 }
 
 export const useDoc = create<DocState>(() => ({
+  mode: 'none',
   doc: null,
   projectName: '',
+  categories: [],
   asset: null,
   version: 0,
   saveState: 'saved',
   saveError: null,
   live: false,
   libraryNonce: 0,
+  runNonce: 0,
   fitNonce: 0,
   runs: [],
   toasts: [],
@@ -300,7 +309,7 @@ function writeScratch() {
     scratchTimer = null;
   }
   // Only the Scratch canvas may be written to the Scratch slot — never an asset graph.
-  if (useDoc.getState().doc) return;
+  if (useDoc.getState().mode !== 'scratch') return;
   try {
     localStorage.setItem(SCRATCH_KEY, JSON.stringify(useCanvasStore.getState().serialize()));
   } catch (err) {
@@ -321,19 +330,27 @@ function loadScratch() {
   }
 }
 
+// Each open/close bumps this; a slower, superseded open gives up after its fetch.
+let openSeq = 0;
+
 export async function openAsset(ref: Omit<DocRef, 'graphId'> & { graphId?: string }) {
-  const current = useDoc.getState().doc;
-  if (current) await flushSave();
-  else writeScratch();
+  const seq = ++openSeq;
+  const st = useDoc.getState();
+  if (st.mode === 'asset' && st.doc && st.doc.projectId === ref.projectId && st.doc.assetId === ref.assetId && (!ref.graphId || st.doc.graphId === ref.graphId)) return;
+  if (st.mode === 'asset') await flushSave();
+  else if (st.mode === 'scratch') writeScratch();
   const [asset, project] = await Promise.all([assetsApi.getAsset(ref.projectId, ref.assetId), assetsApi.getProject(ref.projectId)]);
+  if (seq !== openSeq) return;
   const graphId = ref.graphId && asset.graphs[ref.graphId] ? ref.graphId : asset.graphs.main ? 'main' : Object.keys(asset.graphs)[0];
   const graph: GraphRecord = asset.graphs[graphId];
   const doc = { projectId: ref.projectId, assetId: ref.assetId, graphId };
   base = snapRecord(graph);
   useDoc.setState({
+    mode: 'asset',
     doc,
     asset,
     projectName: project.name,
+    categories: project.categories,
     version: graph.version,
     saveState: 'saved',
     saveError: null,
@@ -341,28 +358,47 @@ export async function openAsset(ref: Omit<DocRef, 'graphId'> & { graphId?: strin
     fitNonce: useDoc.getState().fitNonce + 1,
   });
   applyToCanvas(base, true);
-  try {
-    localStorage.setItem(DOC_KEY, JSON.stringify(doc));
-  } catch {
-    /* private mode */
-  }
+  // Show the asset's run history (newest last), not just this session's runs.
+  assetsApi.listRuns(doc.projectId, doc.assetId).then(
+    (list) => {
+      if (!sameDoc(doc, useDoc.getState().doc)) return;
+      const known = new Set(useDoc.getState().runs.map((r) => r.id));
+      const older = (list as RunRecord[]).filter((r) => !known.has(r.id)).reverse();
+      useDoc.setState({ runs: [...older, ...useDoc.getState().runs] });
+    },
+    () => undefined,
+  );
 }
 
 export async function openScratch() {
-  if (useDoc.getState().doc) await flushSave();
+  ++openSeq;
+  if (useDoc.getState().mode === 'scratch') return;
+  if (useDoc.getState().mode === 'asset') await flushSave();
   base = null;
-  useDoc.setState({ doc: null, asset: null, projectName: '', version: 0, runs: [], saveState: 'saved', fitNonce: useDoc.getState().fitNonce + 1 });
-  try {
-    localStorage.removeItem(DOC_KEY);
-  } catch {
-    /* ignore */
-  }
+  useDoc.setState({ mode: 'scratch', doc: null, asset: null, projectName: '', version: 0, runs: [], saveState: 'saved', fitNonce: useDoc.getState().fitNonce + 1 });
   loadScratch();
+}
+
+/** Leave the editor (back to tracker pages): save, then empty the canvas. */
+export async function closeDoc() {
+  ++openSeq;
+  const mode = useDoc.getState().mode;
+  if (mode === 'none') return;
+  if (mode === 'asset') await flushSave();
+  else writeScratch();
+  base = null;
+  useDoc.setState({ mode: 'none', doc: null, asset: null, projectName: '', version: 0, runs: [], saveState: 'saved' });
+  applying = true;
+  try {
+    useCanvasStore.setState({ nodes: [], edges: [], selectedId: null, genStatus: {}, currentGroup: 'root', groupPath: [{ id: 'root', name: 'Root' }] });
+  } finally {
+    applying = false;
+  }
 }
 
 /** The Scratch canvas as a file (live canvas if Scratch is open, else the saved copy). */
 export function scratchFile(): CanvasFileV2 | null {
-  if (!useDoc.getState().doc) return useCanvasStore.getState().serialize();
+  if (useDoc.getState().mode === 'scratch') return useCanvasStore.getState().serialize();
   try {
     const saved = localStorage.getItem(SCRATCH_KEY);
     return saved ? (JSON.parse(saved) as CanvasFileV2) : null;
@@ -518,6 +554,7 @@ function connect() {
       return;
     }
     if (m.type !== 'change') return;
+    if (m.kind === 'run') useDoc.setState({ runNonce: useDoc.getState().runNonce + 1 });
     const st = useDoc.getState();
     const doc = st.doc;
     const mine = !!doc && m.projectId === doc.projectId && m.assetId === doc.assetId;
@@ -552,28 +589,15 @@ export function initSync() {
   }
   useCanvasStore.subscribe(() => {
     if (applying) return;
-    if (useDoc.getState().doc) scheduleSave();
-    else {
+    const mode = useDoc.getState().mode;
+    if (mode === 'asset') scheduleSave();
+    else if (mode === 'scratch') {
       if (scratchTimer) clearTimeout(scratchTimer);
       scratchTimer = setTimeout(writeScratch, 1000);
     }
   });
   connect();
-  let last: DocRef | null = null;
-  try {
-    last = JSON.parse(localStorage.getItem(DOC_KEY) || 'null');
-  } catch {
-    last = null;
-  }
-  if (last) {
-    openAsset(last).catch(() => {
-      notify('The last opened asset is gone — showing Scratch', 'warn');
-      void openScratch();
-    });
-  } else {
-    loadScratch();
-    useDoc.setState({ fitNonce: useDoc.getState().fitNonce + 1 });
-  }
+  // Which document is open is decided by the URL (see route.ts / App.tsx).
   // Don't lose a pending save when the tab closes.
   window.addEventListener('beforeunload', (e) => {
     const s = useDoc.getState().saveState;

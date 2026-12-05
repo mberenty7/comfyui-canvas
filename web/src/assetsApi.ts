@@ -11,11 +11,19 @@ export const STATUS_LABEL: Record<AssetStatus, string> = {
   final: 'Final',
 };
 
+export interface Category {
+  id: string;
+  name: string;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
   assetCount: number;
   updatedAt: string;
+  categories: Category[];
+  statusCounts: Partial<Record<AssetStatus, number>>;
+  thumbs: string[];
 }
 
 export interface AssetSummary {
@@ -27,10 +35,13 @@ export interface AssetSummary {
   updatedAt: string;
   graphs: string[];
   outputCount: number;
+  approvedCount: number;
+  description: string;
+  createdAt: string;
   thumb: string | null;
 }
 
-export interface Project extends Omit<ProjectSummary, 'assetCount'> {
+export interface Project extends Omit<ProjectSummary, 'assetCount' | 'statusCounts' | 'thumbs'> {
   assets: AssetSummary[];
 }
 
@@ -149,6 +160,8 @@ export const assetsApi = {
   createProject: (name: string) => req<ProjectSummary>('POST', '/api/projects', { name }),
   renameProject: (pid: string, name: string) => req<ProjectSummary>('PATCH', P(pid), { name }),
   getProject: (pid: string) => req<Project>('GET', P(pid)),
+  setCategories: (pid: string, categories: Category[]) => req<Project>('PATCH', P(pid), { categories }),
+  listRuns: (pid: string, aid: string) => req<RunRecord[]>('GET', `${A(pid, aid)}/runs?limit=8`),
 
   createAsset: (pid: string, body: { name: string; kind?: string; tags?: string[] }) => req<Asset>('POST', `${P(pid)}/assets`, body),
   getAsset: (pid: string, aid: string) => req<Asset>('GET', A(pid, aid)),

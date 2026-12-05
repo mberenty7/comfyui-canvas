@@ -15,9 +15,11 @@ import { useCanvasStore } from './store';
 import { useUI } from './ui';
 import { nodeTypes } from './nodes';
 import { TopBar } from './panels/TopBar';
-import { LibraryPanel } from './panels/LibraryPanel';
+import { AssetDock } from './panels/AssetDock';
+import { TrackerShell } from './tracker/TrackerShell';
+import { useRoute, navigate } from './route';
 import { Toasts } from './panels/Toasts';
-import { initSync, useDoc } from './sync';
+import { initSync, useDoc, openAsset, openScratch, closeDoc, notify } from './sync';
 import { PropertiesPanel } from './panels/PropertiesPanel';
 import { LogPanel } from './panels/LogPanel';
 import { QuickAdd } from './panels/QuickAdd';
@@ -35,7 +37,8 @@ import { isValidConnection as checkConnection, MODEL_HANDLE } from './ports';
 import type { ModelNodeData } from './types';
 import { uploadImageFile, uploadModelFile, uploadReferenceFile } from './nodeActions';
 
-function Canvas() {
+/** The graph editor (an asset's graph, or the Scratch canvas). */
+function Editor() {
   const rf = useReactFlow();
   const allNodes = useCanvasStore((s) => s.nodes);
   const allEdges = useCanvasStore((s) => s.edges);
@@ -77,13 +80,9 @@ function Canvas() {
   const galleryOpen = useUI((s) => s.galleryOpen);
 
   const libraryOpen = useUI((s) => s.libraryOpen);
+  const mode = useDoc((s) => s.mode);
+  const dockOpen = libraryOpen && mode === 'asset';
   const fitNonce = useDoc((s) => s.fitNonce);
-
-  // Load the last document (an asset from the server, or the local Scratch
-  // canvas) and keep it in sync — see sync.ts.
-  useEffect(() => {
-    initSync();
-  }, []);
 
   // Fit the view whenever a document is opened.
   useEffect(() => {
@@ -234,7 +233,7 @@ function Canvas() {
     <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <TopBar />
       <div
-        className={`cv-content${libraryOpen ? ' has-dock' : ''}`}
+        className={`cv-content${dockOpen ? ' has-dock' : ''}`}
         onDrop={onDrop}
         onDragOver={(e) => {
           e.preventDefault();
@@ -307,13 +306,33 @@ function Canvas() {
       <MaskEditor />
       <PaintModal />
       <Viewer3DModal />
-      {libraryOpen && <LibraryPanel />}
+      {dockOpen && <AssetDock />}
       {promptsOpen && <PromptLibrary />}
       {galleryOpen && <Gallery />}
-      <Toasts />
       </div>
     </div>
   );
+}
+
+/** The URL decides what's on screen: tracker pages, or the graph editor. */
+function Root() {
+  const route = useRoute((s) => s.route);
+  useEffect(() => {
+    initSync();
+  }, []);
+  const key = route.name === 'graph' ? `graph:${route.pid}:${route.aid}:${route.gid}` : route.name;
+  useEffect(() => {
+    if (route.name === 'graph') {
+      openAsset({ projectId: route.pid, assetId: route.aid, graphId: route.gid }).catch((e) => {
+        notify(`Couldn't open the asset: ${(e as Error).message}`, 'error');
+        navigate({ name: 'project', pid: route.pid, category: 'all', selected: null }, { replace: true });
+      });
+    } else if (route.name === 'scratch') void openScratch();
+    else void closeDoc();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (route.name === 'graph' || route.name === 'scratch') return <Editor />;
+  return <TrackerShell route={route} />;
 }
 
 export function App() {
@@ -336,7 +355,8 @@ export function App() {
           />
         </filter>
       </svg>
-      <Canvas />
+      <Root />
+      <Toasts />
     </ReactFlowProvider>
   );
 }

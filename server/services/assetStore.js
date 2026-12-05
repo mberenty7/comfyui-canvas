@@ -77,9 +77,37 @@ function createAssetStore(rootDir) {
 
   // ── Projects ──────────────────────────────────
 
+  // Asset categories (ShotGrid-style asset types). An asset's `kind` is the
+  // category id. Each project can rename, reorder or add its own.
+  const DEFAULT_CATEGORIES = [
+    { id: 'character', name: 'Characters' },
+    { id: 'prop', name: 'Props' },
+    { id: 'environment', name: 'Environments' },
+    { id: 'texture', name: 'Textures' },
+    { id: 'sprite', name: 'Sprites' },
+    { id: 'icon', name: 'Icons' },
+    { id: 'ui', name: 'UI' },
+    { id: 'fx', name: 'FX' },
+    { id: 'concept', name: 'Concepts' },
+  ];
+
+  function cleanCategories(list) {
+    if (!Array.isArray(list)) throw new StoreError('BAD_CATEGORIES', 'categories must be an array of { id, name }', 400);
+    const seen = new Set();
+    return list.map((c) => {
+      const id = String(c?.id || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) throw new StoreError('BAD_CATEGORIES', `Invalid category id: ${JSON.stringify(c?.id)}`, 400);
+      if (seen.has(id)) throw new StoreError('BAD_CATEGORIES', `Duplicate category id: ${id}`, 400);
+      seen.add(id);
+      return { id, name: String(c.name || id).trim() || id };
+    });
+  }
+
   function readProject(pid) {
     assertId(pid, 'project');
-    return readJson(projectFile(pid), `Project ${pid}`);
+    const p = readJson(projectFile(pid), `Project ${pid}`);
+    if (!Array.isArray(p.categories)) p.categories = DEFAULT_CATEGORIES;
+    return p;
   }
 
   function listAssetSummaries(pid) {
@@ -103,6 +131,9 @@ function createAssetStore(rootDir) {
           updatedAt: a.updatedAt,
           graphs: Object.keys(a.graphs || {}),
           outputCount: (a.outputs || []).length,
+          approvedCount: (a.outputs || []).filter((o) => o.approved).length,
+          description: a.description || '',
+          createdAt: a.createdAt,
         };
       })
       .sort((x, y) => (x.updatedAt < y.updatedAt ? 1 : -1));
@@ -113,14 +144,17 @@ function createAssetStore(rootDir) {
       .readdirSync(ROOT)
       .filter((pid) => ID_RE.test(pid) && fs.existsSync(projectFile(pid)))
       .map((pid) => {
-        const p = readJson(projectFile(pid), `Project ${pid}`);
-        return { ...p, assetCount: listAssetSummaries(pid).length };
+        const p = readProject(pid);
+        const assets = listAssetSummaries(pid);
+        const statusCounts = {};
+        for (const a of assets) statusCounts[a.status] = (statusCounts[a.status] || 0) + 1;
+        return { ...p, assetCount: assets.length, statusCounts, thumbs: assets.filter((a) => a.thumb).slice(0, 4).map((a) => a.thumb) };
       })
       .sort((x, y) => (x.updatedAt < y.updatedAt ? 1 : -1));
   }
 
   function createProject({ name } = {}) {
-    const project = { id: newId('p'), name: String(name || 'Untitled project'), createdAt: now(), updatedAt: now() };
+    const project = { id: newId('p'), name: String(name || 'Untitled project'), categories: DEFAULT_CATEGORIES, createdAt: now(), updatedAt: now() };
     writeJsonAtomic(projectFile(project.id), project);
     events.emit('change', { kind: 'project', projectId: project.id, op: 'create' });
     return project;
@@ -131,9 +165,10 @@ function createAssetStore(rootDir) {
     return { ...project, assets: listAssetSummaries(pid) };
   }
 
-  function updateProject(pid, { name }) {
+  function updateProject(pid, { name, categories }) {
     const project = readProject(pid);
     if (name !== undefined) project.name = String(name);
+    if (categories !== undefined) project.categories = cleanCategories(categories);
     project.updatedAt = now();
     writeJsonAtomic(projectFile(pid), project);
     events.emit('change', { kind: 'project', projectId: pid, op: 'update' });
@@ -338,6 +373,7 @@ function createAssetStore(rootDir) {
   return {
     events,
     STATUSES,
+    DEFAULT_CATEGORIES,
     listProjects,
     createProject,
     getProject,

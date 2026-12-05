@@ -6,7 +6,8 @@ import { useUI } from '../ui';
 import { AddNodeMenu } from './AddNodeMenu';
 import { StatusDot } from './StatusDot';
 import { Icon } from '../icons';
-import { useDoc, openAsset, runOnServer } from '../sync';
+import { useDoc, runOnServer } from '../sync';
+import { navigate } from '../route';
 import { STATUS_LABEL } from '../assetsApi';
 import type { CanvasFileV2 } from '../types';
 
@@ -105,24 +106,34 @@ function SaveState() {
 }
 
 function DocCrumbs() {
+  const mode = useDoc((s) => s.mode);
   const doc = useDoc((s) => s.doc);
   const asset = useDoc((s) => s.asset);
   const projectName = useDoc((s) => s.projectName);
-  if (!doc || !asset) {
+  const categories = useDoc((s) => s.categories);
+  if (mode !== 'asset' || !doc || !asset) {
     return (
       <div className="st-crumbs">
-        <button className="st-crumb" onClick={() => useUI.getState().openLibrary('library')}>
-          Scratch canvas
+        <button className="st-crumb st-crumb-dim" onClick={() => navigate({ name: 'home' })}>
+          Projects
         </button>
+        <Icon name="chevronRight" size={12} className="st-crumb-sep" />
+        <span className="st-crumb st-crumb-static">Scratch canvas</span>
         <span className="st-chip">local</span>
       </div>
     );
   }
   const graphs = Object.values(asset.graphs);
+  const cat = categories.find((c) => c.id === asset.kind);
+  const toProject = (category: string) => navigate({ name: 'project', pid: doc.projectId, category, selected: doc.assetId });
   return (
     <div className="st-crumbs">
-      <button className="st-crumb st-crumb-dim" onClick={() => useUI.getState().openLibrary('library')} title="Open the library">
+      <button className="st-crumb st-crumb-dim" onClick={() => toProject('all')}>
         {projectName}
+      </button>
+      <Icon name="chevronRight" size={12} className="st-crumb-sep" />
+      <button className="st-crumb st-crumb-dim" onClick={() => toProject(cat ? cat.id : 'uncategorized')}>
+        {cat?.name ?? 'Uncategorized'}
       </button>
       <Icon name="chevronRight" size={12} className="st-crumb-sep" />
       <button className="st-crumb" onClick={() => useUI.getState().openLibrary('asset')} title="Asset details and outputs">
@@ -135,7 +146,7 @@ function DocCrumbs() {
             <button
               key={g.id}
               className={`st-graph-tab${g.id === doc.graphId ? ' active' : ''}`}
-              onClick={() => g.id !== doc.graphId && openAsset({ projectId: doc.projectId, assetId: doc.assetId, graphId: g.id })}
+              onClick={() => g.id !== doc.graphId && navigate({ name: 'graph', pid: doc.projectId, aid: doc.assetId, gid: g.id })}
             >
               {g.name}
             </button>
@@ -143,6 +154,25 @@ function DocCrumbs() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Back to the tracker page this asset lives on (with it selected). */
+function BackButton() {
+  const mode = useDoc((s) => s.mode);
+  const doc = useDoc((s) => s.doc);
+  const asset = useDoc((s) => s.asset);
+  const categories = useDoc((s) => s.categories);
+  function back() {
+    if (mode === 'asset' && doc) {
+      const category = asset && categories.some((c) => c.id === asset.kind) ? asset.kind : 'all';
+      navigate({ name: 'project', pid: doc.projectId, category, selected: doc.assetId });
+    } else navigate({ name: 'home' });
+  }
+  return (
+    <button className="st-icon-btn st-back" onClick={back} title="Back to the asset list">
+      <Icon name="chevronRight" size={18} className="st-flip" />
+    </button>
   );
 }
 
@@ -170,7 +200,7 @@ function RunButton() {
 }
 
 /** Three nodes tied by one looping wire — a knot (nodus). */
-function BrandMark() {
+export function BrandMark() {
   return (
     <svg className="st-brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden>
       <defs>
@@ -188,28 +218,34 @@ function BrandMark() {
   );
 }
 
+function DockToggle() {
+  const mode = useDoc((s) => s.mode);
+  const open = useUI((s) => s.libraryOpen);
+  if (mode !== 'asset') return null;
+  return (
+    <button className={`st-icon-btn${open ? ' active' : ''}`} onClick={() => useUI.getState().toggleLibrary()} title="Asset details, runs and outputs">
+      <Icon name="library" size={17} />
+    </button>
+  );
+}
+
 export function TopBar() {
-  const libraryOpen = useUI((s) => s.libraryOpen);
   const promptsOpen = useUI((s) => s.promptsOpen);
   const galleryOpen = useUI((s) => s.galleryOpen);
   const logOpen = useLogStore((s) => s.visible);
   return (
     <header className="st-topbar">
       <div className="st-topbar-left">
-        <button className={`st-icon-btn${libraryOpen ? ' active' : ''}`} onClick={() => useUI.getState().toggleLibrary()} title="Library — projects and assets">
-          <Icon name="library" size={18} />
-        </button>
-        <div className="st-brand" title="Nodus Operandi — nodus: Latin for knot">
+        <BackButton />
+        <button className="st-brand st-brand-btn" onClick={() => navigate({ name: 'home' })} title="Nodus Operandi — all projects">
           <BrandMark />
-          <span>
-            Nodus <span className="st-brand-light">Operandi</span>
-          </span>
-        </div>
+        </button>
         <div className="st-divider" />
         <DocCrumbs />
         <SaveState />
       </div>
       <div className="st-topbar-right">
+        <DockToggle />
         <AddNodeMenu />
         <FileMenu />
         <div className="st-divider" />

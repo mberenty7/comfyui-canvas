@@ -220,14 +220,15 @@ tool(
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
     const p = await api('GET', `/api/projects/${projectId}${qs ? `?${qs}` : ''}`);
     const rows = p.assets.map((a) => `${a.id}  "${a.name}"  ${a.kind || '—'} · ${a.status}${a.tags.length ? ` · #${a.tags.join(' #')}` : ''} · graphs: ${a.graphs.join(', ')} · ${a.outputCount} outputs`);
-    return `${p.id} "${p.name}"\n${rows.join('\n') || '(no assets match)'}`;
+    const cats = (p.categories || []).map((c) => `${c.id} (${c.name})`).join(', ');
+    return `${p.id} "${p.name}"\ncategories (asset kind ids): ${cats}\n${rows.join('\n') || '(no assets match)'}`;
   },
 );
 
 tool(
   'create_asset',
   'Create an asset in a project. It starts with an empty graph "main".',
-  { projectId: ID, name: z.string(), kind: z.string().optional().describe('texture, sprite, prop, character, ui, environment, …'), tags: z.array(z.string()).optional(), description: z.string().optional() },
+  { projectId: ID, name: z.string(), kind: z.string().optional().describe("the project's category id (see get_project): character, prop, environment, texture, sprite, icon, ui, fx, concept, or a custom one"), tags: z.array(z.string()).optional(), description: z.string().optional() },
   async ({ projectId, ...body }) => api('POST', `/api/projects/${projectId}/assets`, body),
 );
 
