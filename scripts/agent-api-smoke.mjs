@@ -4,7 +4,7 @@
 // Creates a throwaway project, builds a small graph, checks the error paths,
 // then deletes the project.
 
-const BASE = process.argv[2] || process.env.CANVAS_URL || 'http://localhost:3002';
+const BASE = process.argv[2] || process.env.NODUS_URL || process.env.CANVAS_URL || 'http://localhost:3002';
 let failures = 0;
 
 async function call(method, path, body) {

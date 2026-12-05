@@ -1,10 +1,12 @@
 {
   "mcpServers": {
-    "comfyui-canvas": {
+    "nodus": {
       "command": "node",
-      "args": ["mcp/server.mjs"],
+      "args": [
+        "mcp/server.mjs"
+      ],
       "env": {
-        "CANVAS_URL": "http://localhost:3002"
+        "NODUS_URL": "http://localhost:3002"
       }
     }
   }

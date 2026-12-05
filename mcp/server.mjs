@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// MCP server for ComfyUI Canvas: gives Claude (Claude Code, Claude Desktop, any
+// MCP server for Nodus Operandi: gives Claude (Claude Code, Claude Desktop, any
 // MCP client) native tools to find, read, build, run and look at asset graphs.
 // It is a thin client of the REST API in server/routes/assets.js — the canvas
 // server stays the source of truth, and people see the same records in the UI.
 //
-//   CANVAS_URL        canvas server (default http://localhost:3002)
-//   CANVAS_AUTOSTART  "0" to disable starting the canvas server when it isn't running
+//   NODUS_URL         Nodus Operandi server (default http://localhost:3002)
+//   NODUS_AUTOSTART   "0" to disable starting the server when it isn't running
+//   NODUS_TOOL_WAIT   seconds a tool waits for a run before handing back the run id (45)
+// (The older CANVAS_URL / CANVAS_AUTOSTART / CANVAS_TOOL_WAIT names still work.)
 //
 // Run: node mcp/server.mjs  (stdio). Registered for Claude Code in .mcp.json.
 
@@ -20,8 +22,9 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = (process.env.CANVAS_URL || 'http://localhost:3002').replace(/\/$/, '');
-const AUTOSTART = process.env.CANVAS_AUTOSTART !== '0' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
+const env = (name) => process.env[`NODUS_${name}`] ?? process.env[`CANVAS_${name}`];
+const BASE = (env('URL') || 'http://localhost:3002').replace(/\/$/, '');
+const AUTOSTART = env('AUTOSTART') !== '0' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 
 // ── HTTP plumbing ──────────────────────────────
 
@@ -37,7 +40,7 @@ let starting = null;
 async function ensureServer() {
   if (starting) return starting;
   starting = (async () => {
-    const log = path.join(os.tmpdir(), 'comfyui-canvas-server.log');
+    const log = path.join(os.tmpdir(), 'nodus-server.log');
     const fd = fs.openSync(log, 'a');
     const port = new URL(BASE).port || '3002';
     const child = spawn(process.execPath, [path.join(REPO, 'server.js')], {
@@ -48,7 +51,7 @@ async function ensureServer() {
       env: { ...process.env, PORT: port },
     });
     child.unref();
-    console.error(`[canvas-mcp] started canvas server (pid ${child.pid}), log: ${log}`);
+    console.error(`[nodus-mcp] started Nodus Operandi server (pid ${child.pid}), log: ${log}`);
     for (let i = 0; i < 40; i++) {
       await new Promise((r) => setTimeout(r, 250));
       try {
@@ -58,7 +61,7 @@ async function ensureServer() {
         /* not up yet */
       }
     }
-    throw new Error(`Started the canvas server but it did not answer at ${BASE}; see ${log}`);
+    throw new Error(`Started the Nodus Operandi server but it did not answer at ${BASE}; see ${log}`);
   })();
   try {
     await starting;
@@ -71,7 +74,7 @@ async function rawFetch(pathname, init) {
   try {
     return await fetch(BASE + pathname, init);
   } catch (e) {
-    if (!AUTOSTART) throw new ApiError('CANVAS_UNREACHABLE', `Canvas server not reachable at ${BASE}. Start it with "npm start" in ${REPO}.`);
+    if (!AUTOSTART) throw new ApiError('SERVER_UNREACHABLE', `Nodus Operandi server not reachable at ${BASE}. Start it with "npm start" in ${REPO}.`);
     await ensureServer();
     return fetch(BASE + pathname, init);
   }
@@ -189,10 +192,10 @@ async function contactSheet(pid, aid, query) {
 // ── Server + tools ─────────────────────────────
 
 const server = new McpServer(
-  { name: 'comfyui-canvas', version: '0.2.0' },
+  { name: 'nodus', version: '0.3.0' },
   {
     instructions: [
-      'ComfyUI Canvas: projects → assets → graphs. Each asset (texture, prop, character…) is made by node graphs; running a graph produces outputs (images/meshes) with full provenance.',
+      'Nodus Operandi: projects → assets → graphs. Each asset (texture, prop, character…) is made by node graphs; running a graph produces outputs (images/meshes) with full provenance.',
       'Typical loop: list_projects/get_project → read_graph (text view) → get_catalog (once, for node types + templates) → edit_graph (atomic ops) → run_graph (returns a contact sheet of results) → view_outputs to look closer → review_output to approve the good ones → update_asset status.',
       'Before building a new asset, read the graphs of similar approved assets: they are the recipes that worked.',
       'Errors say exactly what was wrong and list valid choices in details — fix the call and retry.',
@@ -291,7 +294,7 @@ tool(
 // MCP clients often time out a tool call after ~60 s, while a real ComfyUI batch
 // can take minutes. So tools wait at most WAIT_S, then hand back the run id; the
 // run keeps going on the server and get_run (wait) picks it up.
-const WAIT_S = Number(process.env.CANVAS_TOOL_WAIT || 45);
+const WAIT_S = Number(env('TOOL_WAIT') || 45);
 
 async function finishRun(projectId, assetId, r, showResults = true) {
   const out = [text(fmtRun(r))];
@@ -405,4 +408,4 @@ tool(
 );
 
 await server.connect(new StdioServerTransport());
-console.error(`[canvas-mcp] ready — canvas at ${BASE}${AUTOSTART ? ' (autostart on)' : ''}`);
+console.error(`[nodus-mcp] ready — server at ${BASE}${AUTOSTART ? ' (autostart on)' : ''}`);

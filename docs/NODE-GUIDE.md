@@ -1,4 +1,4 @@
-# Node Development Guide — ComfyUI Canvas
+# Node Development Guide — Nodus Operandi
 
 How to create new nodes and workflow templates that are consistent with the existing codebase.
 

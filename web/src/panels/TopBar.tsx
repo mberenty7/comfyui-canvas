@@ -169,6 +169,25 @@ function RunButton() {
   );
 }
 
+/** Three nodes tied by one looping wire — a knot (nodus). */
+function BrandMark() {
+  return (
+    <svg className="st-brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden>
+      <defs>
+        <linearGradient id="st-brand-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#8b7bff" />
+          <stop offset="0.55" stopColor="#4a9eff" />
+          <stop offset="1" stopColor="#2dd4bf" />
+        </linearGradient>
+      </defs>
+      <path d="M5 6.5C11 1.5 21 6 15.5 11.5S4 18.5 9 21.5 21 20 19 15" fill="none" stroke="url(#st-brand-g)" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="5" cy="6.5" r="2.6" fill="#8b7bff" />
+      <circle cx="12.6" cy="13.9" r="2.6" fill="#4a9eff" />
+      <circle cx="19" cy="15" r="2.6" fill="#2dd4bf" />
+    </svg>
+  );
+}
+
 export function TopBar() {
   const libraryOpen = useUI((s) => s.libraryOpen);
   const promptsOpen = useUI((s) => s.promptsOpen);
@@ -180,9 +199,11 @@ export function TopBar() {
         <button className={`st-icon-btn${libraryOpen ? ' active' : ''}`} onClick={() => useUI.getState().toggleLibrary()} title="Library — projects and assets">
           <Icon name="library" size={18} />
         </button>
-        <div className="st-brand" title="ComfyUI Canvas">
-          <span className="st-brand-mark" />
-          Canvas
+        <div className="st-brand" title="Nodus Operandi — nodus: Latin for knot">
+          <BrandMark />
+          <span>
+            Nodus <span className="st-brand-light">Operandi</span>
+          </span>
         </div>
         <div className="st-divider" />
         <DocCrumbs />

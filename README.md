@@ -1,4 +1,6 @@
-# ComfyUI Canvas
+# Nodus Operandi
+
+*Agentic creative-asset workflows and asset tracking — node graphs as recipes, ComfyUI calls as generation nodes. (Formerly ComfyUI Canvas; agents start at [AGENTS.md](AGENTS.md).)*
 
 A visual node-based pipeline builder for ComfyUI. Place images, write prompts,
 pick workflows, connect them together, process images, preview 3D models, and
@@ -39,8 +41,8 @@ Open `http://localhost:5173/`. `npm run typecheck:web` runs the TypeScript check
 ### With Docker
 
 ```bash
-docker build -t comfyui-canvas .
-docker run -d -p 3002:3002 --name comfyui-canvas comfyui-canvas
+docker build -t nodus-operandi .
+docker run -d -p 3002:3002 --name nodus-operandi nodus-operandi
 ```
 
 ## Configuration

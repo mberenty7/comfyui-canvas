@@ -1,7 +1,7 @@
 {
-  "name": "comfyui-canvas",
+  "name": "nodus-operandi",
   "version": "0.1.0",
-  "description": "Infinite canvas workflow editor for ComfyUI",
+  "description": "Nodus Operandi \u2014 agentic creative-asset workflows and asset tracking, with ComfyUI generation nodes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

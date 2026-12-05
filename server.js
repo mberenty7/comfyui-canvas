@@ -1025,7 +1025,7 @@ app.post('/api/blockout/stylize', async (req, res) => {
 // ── Start ────────────────────────────────────
 
 const httpServer = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Canvas server: http://localhost:${PORT}`);
+  console.log(`Nodus Operandi: http://localhost:${PORT}`);
   console.log(`ComfyUI backend: ${config.comfyUrl}`);
 });
 

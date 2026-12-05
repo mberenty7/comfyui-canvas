@@ -1,6 +1,6 @@
 # AGENTS.md — start here
 
-ComfyUI Canvas is an agentic creative-asset tool and asset tracker. Work is organised as
+Nodus Operandi (short name `nodus`) is an agentic creative-asset tool and asset tracker. Work is organised as
 **projects → assets → graphs**. Each asset (a texture, character, prop, sprite…) owns one
 or more node graphs that describe how it is made, plus tracker fields (kind, status,
 tags) and, later, its produced outputs. People edit graphs on the canvas; agents and
@@ -36,22 +36,22 @@ ComfyUI is configured via `GET/POST /api/config` (`comfyUrl`, `comfyApiKey`, `bf
 output ids, or full-size views), so the agent sees what it made directly.
 
 - **Claude Code**: `.mcp.json` in the repo registers it — open Claude Code in this folder and
-  approve the `comfyui-canvas` server.
+  approve the `nodus` server.
 - **Claude Desktop**: Settings → Developer → Edit Config, add the server to
   `claude_desktop_config.json`, then fully quit and reopen Claude Desktop. Use absolute
   paths (Desktop doesn't start in this folder). Windows (double the backslashes):
   ```json
-  { "mcpServers": { "comfyui-canvas": {
+  { "mcpServers": { "nodus": {
       "command": "node",
       "args": ["C:\\path\\to\\comfyui-canvas\\mcp\\server.mjs"],
-      "env": { "CANVAS_URL": "http://localhost:3002" } } } }
+      "env": { "NODUS_URL": "http://localhost:3002" } } } }
   ```
   macOS: `"args": ["/Users/you/comfyui-canvas/mcp/server.mjs"]`. If Desktop can't find
   `node`, put its full path in `"command"` (`where node` / `which node`).
-- Long runs: tool calls return after ~45 s (`CANVAS_TOOL_WAIT`) with the run id while the
+- Long runs: tool calls return after ~45 s (`NODUS_TOOL_WAIT`) with the run id while the
   run continues on the server; `get_run` with `wait: true` picks it up and shows the results.
-- If the canvas server isn't running on localhost, the MCP server starts it (log in the OS
-  temp dir, `comfyui-canvas-server.log`). Set `CANVAS_AUTOSTART=0` to turn that off.
+- If the Nodus Operandi server isn't running on localhost, the MCP server starts it (log in the OS
+  temp dir, `nodus-server.log`). Set `NODUS_AUTOSTART=0` to turn that off.
 - Check it: `npm run mock:comfy &` then `COMFY_URL=http://localhost:8189 npm run test:mcp`.
 
 The REST API below is what the tools call; use it directly from scripts.

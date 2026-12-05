@@ -113,7 +113,7 @@ try {
   const recipe = await call('read_graph', { ...ids });
   check('read_graph returns the recipe', recipe.text.includes('workflow<txt2img>(prompt='), recipe.text);
 } finally {
-  await fetch(`${process.env.CANVAS_URL || 'http://localhost:3002'}/api/projects/${proj.id}`, { method: 'DELETE' });
+  await fetch(`${process.env.NODUS_URL || process.env.CANVAS_URL || 'http://localhost:3002'}/api/projects/${proj.id}`, { method: 'DELETE' });
   await client.close();
 }
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

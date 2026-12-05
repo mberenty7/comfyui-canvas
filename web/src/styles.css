@@ -1158,13 +1158,8 @@ body,
   font-size: 13.5px;
   letter-spacing: -0.01em;
 }
-.st-brand-mark {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: conic-gradient(from 210deg, #8b7bff, #4a9eff, #2dd4bf, #8b7bff);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-}
+.st-brand-mark { flex-shrink: 0; }
+.st-brand-light { font-weight: 400; color: var(--st-dim); }
 .st-divider { width: 1px; height: 22px; background: var(--st-border-2); margin: 0 6px; flex-shrink: 0; }
 .st-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .st-crumb {
