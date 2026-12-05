@@ -179,7 +179,7 @@ function BackButton() {
 function RunButton() {
   const doc = useDoc((s) => s.doc);
   const running = useDoc((s) => s.runs.some((r) => r.status === 'running' || r.status === 'queued'));
-  const hasGenerate = useCanvasStore((s) => s.nodes.some((n) => n.type === 'generate'));
+  const hasGenerate = useCanvasStore((s) => s.nodes.some((n) => ['generate', 'comfy', 'agent'].includes(n.type ?? '')));
   if (!doc) {
     return (
       <button className="st-btn st-btn-primary" disabled title="Open or import an asset to run graphs on the server">

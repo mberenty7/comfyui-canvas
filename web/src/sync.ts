@@ -452,15 +452,16 @@ export async function reviewOutput(o: Output, patch: { approved?: boolean; note?
 const runTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function statusText(n: RunRecord['nodes'][string], outputs: number): { state: 'running' | 'done' | 'error' | 'idle'; text: string } {
+  const noun = n.type === 'generate' ? 'image' : 'output';
   switch (n.status) {
     case 'pending':
       return { state: 'running', text: 'Queued…' };
     case 'running':
-      return { state: 'running', text: n.progress ? `Generating ${n.progress}…` : 'Running…' };
+      return { state: 'running', text: n.progress ? (/^\d/.test(n.progress) ? `Generating ${n.progress}…` : `${n.progress[0].toUpperCase()}${n.progress.slice(1)}…`) : 'Running…' };
     case 'done':
-      return { state: 'done', text: `Done — ${outputs} image${outputs === 1 ? '' : 's'}` };
+      return { state: 'done', text: `Done — ${outputs} ${noun}${outputs === 1 ? '' : 's'}` };
     case 'cached':
-      return { state: 'done', text: `Cached — ${outputs} image${outputs === 1 ? '' : 's'}` };
+      return { state: 'done', text: `Cached — ${outputs} ${noun}${outputs === 1 ? '' : 's'}` };
     case 'failed':
       return { state: 'error', text: n.error?.message || 'Failed' };
     case 'skipped':
@@ -476,10 +477,10 @@ function applyRun(rec: RunRecord) {
   if (rec.graphId !== useDoc.getState().doc?.graphId) return;
   const cs = useCanvasStore.getState();
   for (const [nid, n] of Object.entries(rec.nodes)) {
-    if (n.type !== 'generate') continue;
+    if (!['generate', 'comfy', 'agent'].includes(n.type)) continue;
     const outs = (rec.outputDetails || []).filter((o) => o.provenance.nodeId === nid);
     const st = statusText(n, outs.length || n.outputs?.length || 0);
-    cs.setGenStatus(nid, { ...st, results: outs.map((o) => ({ id: o.id, url: o.url })), runId: rec.id });
+    cs.setGenStatus(nid, { ...st, results: outs.filter((o) => o.kind === 'image').map((o) => ({ id: o.id, url: o.url })), runId: rec.id });
   }
 }
 
@@ -515,7 +516,7 @@ export async function runOnServer(nodeIds?: string[]) {
   if (!doc) return;
   await flushSave(); // the server runs what it has stored
   const cs = useCanvasStore.getState();
-  const targets = nodeIds ?? cs.nodes.filter((n) => n.type === 'generate').map((n) => n.id);
+  const targets = nodeIds ?? cs.nodes.filter((n) => ['generate', 'comfy', 'agent'].includes(n.type ?? '')).map((n) => n.id);
   for (const id of targets) cs.setGenStatus(id, { state: 'running', text: 'Starting…' });
   try {
     const rec = await assetsApi.run(doc.projectId, doc.assetId, doc.graphId, { nodes: nodeIds });

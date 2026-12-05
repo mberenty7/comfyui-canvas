@@ -133,6 +133,7 @@ function fmtRun(r) {
     let line = `  ${id} ${n.type}: ${n.status}`;
     if (n.ms) line += ` (${(n.ms / 1000).toFixed(1)}s)`;
     if (n.cachedFrom) line += ` from ${n.cachedFrom}`;
+    if (n.agent) line += ` [agent: ${n.agent.revisions}/${n.agent.maxRevisions} revisions${n.agent.timedOut ? ', hit time limit' : ''}${n.agent.finished ? ', finished' : ''}${typeof n.agent.costUsd === 'number' ? `, $${n.agent.costUsd.toFixed(2)}` : ''}]`;
     if (n.outputs?.length) line += ` → ${n.outputs.join(', ')}`;
     if (n.error) line += ` — ${n.error.code}: ${n.error.message}`;
     lines.push(line);
@@ -147,7 +148,7 @@ function fmtCatalog(cat, templates) {
   for (const t of cat.nodeTypes) {
     out.push(`\n${t.type} [${t.category}] — ${t.help}`);
     const ins = Array.isArray(t.inputs) ? t.inputs.map((i) => `${i.handle}:${(i.accepts || i.types || [i.type]).join('|')}`).join(', ') || '—' : t.inputs;
-    const outs = (t.outputs || []).map((o) => `${o.handle}:${o.provides.join('|')}`).join(', ') || '—';
+    const outs = Array.isArray(t.outputs) ? t.outputs.map((o) => `${o.handle}:${o.provides.join('|')}`).join(', ') || '—' : t.outputs;
     out.push(`  inputs: ${ins}`);
     out.push(`  outputs: ${outs}`);
     const settings = (t.settings || [])
@@ -177,6 +178,7 @@ function fmtCatalog(cat, templates) {
     const cost = t.cost?.credits ? ` · ${t.cost.credits} credits/run` : '';
     out.push(`\n${t.id} — ${t.name}${t.backend ? ` [${t.backend}]` : ''}${cost}: ${t.description || ''}\n  inputs: ${ins || '—'}\n  params: ${params || '—'}`);
   }
+  if (cat.socketTypes) out.push(`\n# Socket types (comfy/agent nodes): ${cat.socketTypes.join(', ')} — text ≈ prompt, mesh ≈ model, any fits anything`);
   if (cat.notes?.length) out.push(`\n# Notes\n${cat.notes.map((n) => `- ${n}`).join('\n')}`);
   return out.join('\n');
 }
@@ -198,6 +200,7 @@ const server = new McpServer(
       'Nodus Operandi: projects → assets → graphs. Each asset (texture, prop, character…) is made by node graphs; running a graph produces outputs (images/meshes) with full provenance.',
       'Typical loop: list_projects/get_project → read_graph (text view) → get_catalog (once, for node types + templates) → edit_graph (atomic ops) → run_graph (returns a contact sheet of results) → view_outputs to look closer → review_output to approve the good ones → update_asset status.',
       'Before building a new asset, read the graphs of similar approved assets: they are the recipes that worked.',
+      'You can create new node behaviour yourself — no code needed. Two generic node kinds carry their implementation inside the node: "comfy" (any ComfyUI workflow; draft one with make_comfy_node, check it with inspect_comfy) and "agent" (a prompt + MCP tool servers such as Blender + enforced limits on revisions and time; see agent_setup). Add them with edit_graph, try one in isolation with test_node, then wire it into the graph.',
       'Errors say exactly what was wrong and list valid choices in details — fix the call and retry.',
     ].join('\n'),
   },
@@ -389,6 +392,87 @@ tool(
   async ({ projectId, assetId, outputId, ...body }) => {
     const o = await api('PATCH', `${A(projectId, assetId)}/outputs/${outputId}`, body);
     return `${o.id}: ${o.approved ? 'approved' : 'not approved'}${o.note ? ` · note: ${o.note}` : ''}${o.tags?.length ? ` · tags: ${o.tags.join(', ')}` : ''}`;
+  },
+);
+
+tool(
+  'make_comfy_node',
+  'Turn a ComfyUI workflow (API format — in ComfyUI: "Save (API Format)") into the data for a "comfy" node: inputs (text/image) and settings bound to workflow fields, outputs from SaveImage / mesh savers. Returns a draft plus notes and a check against the connected ComfyUI (missing node classes, available checkpoints). Review it, adjust (rename sockets, add min/max/options, drop settings), then add it with edit_graph {op:"addNode", type:"comfy", data:<draft>}.',
+  { workflow: z.record(z.any()).optional().describe('the API-format workflow object'), path: z.string().optional().describe('…or an absolute path to a workflow .json file'), label: z.string().optional() },
+  async ({ workflow, path: p, label }) => {
+    let wf = workflow;
+    if (!wf && p) {
+      if (!fs.existsSync(p)) throw new ApiError('FILE_NOT_FOUND', `No file at ${p}`);
+      wf = JSON.parse(fs.readFileSync(p, 'utf8'));
+    }
+    if (!wf) throw new ApiError('MISSING_WORKFLOW', 'Give workflow (object) or path (to a .json file).');
+    const draft = await api('POST', '/api/comfy/infer-node', { workflow: wf, label: label || '' });
+    let check = '';
+    try {
+      const i = await api('POST', '/api/comfy/inspect', { workflow: wf });
+      check = i.missingClasses.length ? `⚠ ComfyUI is missing node classes: ${i.missingClasses.join(', ')} — install them or this node cannot run.` : '✓ every node class exists on the connected ComfyUI.';
+      if (i.checkpoints.length) check += `\nCheckpoints available: ${i.checkpoints.slice(0, 20).join(', ')}`;
+    } catch (e) {
+      check = `(could not check against ComfyUI: ${e.message})`;
+    }
+    const d = draft.data;
+    const summary = [
+      `inputs: ${d.inputs.map((i) => `${i.name}:${i.type} → ${i.bind.map((b) => `${b.node}.${b.field}`).join('+')}`).join(', ') || '—'}`,
+      `settings: ${d.settings.map((s) => `${s.name}:${s.type}=${JSON.stringify(s.default)} → ${s.bind.map((b) => `${b.node}.${b.field}`).join('+')}`).join(', ') || '—'}`,
+      `outputs: ${d.outputs.map((o) => `${o.name}:${o.type}${o.from ? ` from ${o.from.join(',')}` : ''}`).join(', ')}`,
+    ].join('\n');
+    return `${summary}\n\nnotes:\n${draft.notes.map((n) => `- ${n}`).join('\n')}\n\n${check}\n\ndata (pass as addNode data):\n${JSON.stringify(d)}`;
+  },
+);
+
+tool(
+  'inspect_comfy',
+  'What the connected ComfyUI has: checkpoints, LoRAs, samplers, schedulers — and, given a workflow, which of its node classes are missing. Use before building or changing a comfy node.',
+  { workflow: z.record(z.any()).optional() },
+  async ({ workflow }) => {
+    const i = await api('POST', '/api/comfy/inspect', { workflow });
+    return [
+      `ComfyUI ${i.comfyUrl} — ${i.nodeClassCount} node classes`,
+      workflow ? (i.missingClasses.length ? `missing classes: ${i.missingClasses.join(', ')}` : 'workflow: all node classes present') : '',
+      `checkpoints: ${i.checkpoints.join(', ') || '—'}`,
+      `loras: ${i.loras.join(', ') || '—'}`,
+      `samplers: ${i.samplers.join(', ') || '—'}`,
+      `schedulers: ${i.schedulers.join(', ') || '—'}`,
+    ].filter(Boolean).join('\n');
+  },
+);
+
+tool(
+  'agent_setup',
+  'How agent nodes run here: the command (Claude Code, headless), the MCP tool servers an agent node may list in data.tools (e.g. "blender"), and agents running now. Tool servers are configured by the user in config.agent.mcpServers.',
+  {},
+  async () => {
+    const a = await api('GET', '/api/agent');
+    return [
+      `command: ${a.command} ${a.args.join(' ')}`.trim(),
+      `tool servers available to agent nodes: ${a.tools.length ? a.tools.join(', ') : 'none configured yet (the user adds them to config.agent.mcpServers, e.g. {"blender": {"command": "uvx", "args": ["blender-mcp"]}})'}`,
+      `permission mode: ${a.permissionMode} · max turns: ${a.maxTurns}${a.model ? ` · model: ${a.model}` : ''}`,
+      a.running.length ? `running: ${a.running.map((r) => `${r.nodeId} (${r.revisions} revisions)`).join(', ')}` : 'no agents running',
+      '',
+      'Agent node data: { label, prompt, tools: [server names], inputs: [{name, type}], outputs: [{name, type}], limits: { maxRevisions 1–50, timeLimitSec 20–7200 }, model? }. Socket types: text, image, mesh, json, any.',
+    ].join('\n');
+  },
+);
+
+tool(
+  'test_node',
+  'Run ONE node (and only what it needs) to check it works — optionally feeding sample inputs instead of its upstream wires. inputs: socket name → { text } | { imageUrl } | { outputId } | { path }. Returns the run summary and a contact sheet of what it produced. Use this after creating or changing a comfy/agent node.',
+  {
+    projectId: ID,
+    assetId: ID,
+    graphId: z.string().default('main'),
+    nodeId: ID,
+    inputs: z.record(z.any()).optional(),
+    force: z.boolean().default(true).describe('ignore the cache for this node (default true)'),
+  },
+  async ({ projectId, assetId, graphId, nodeId, inputs, force }) => {
+    const r = await api('POST', `${G(projectId, assetId, graphId)}/run`, { nodes: [nodeId], inputs, force: force ? [nodeId] : undefined, timeout: WAIT_S });
+    return finishRun(projectId, assetId, r, true);
   },
 );
 

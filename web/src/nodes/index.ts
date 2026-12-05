@@ -17,6 +17,7 @@ import { GridSplitNode } from './GridSplitNode';
 import { NetBoxNode } from './NetBoxNode';
 import { ReferenceNode } from './ReferenceNode';
 import { NoteNode } from './NoteNode';
+import { GenericNode } from './GenericNode';
 
 /**
  * Registry of migrated node types. Types not listed here (tile-preview,
@@ -43,4 +44,6 @@ export const nodeTypes: NodeTypes = {
   netbox: NetBoxNode,
   reference: ReferenceNode,
   note: NoteNode,
+  comfy: GenericNode,
+  agent: GenericNode,
 };

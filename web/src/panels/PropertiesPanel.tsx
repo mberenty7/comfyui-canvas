@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCanvasStore } from '../store';
 import { runGenerate } from '../generate';
 import { useDoc, runOnServer } from '../sync';
+import { AgentProperties, ComfyProperties } from './GenericProperties';
+import type { AgentNodeData, ComfyNodeData } from '../generic';
 import { WORKFLOW_HANDLE, MODEL_HANDLE, IMAGE_HANDLE } from '../ports';
 import { useViewer3D } from '../viewer3d';
 import { useMaskEditor } from '../maskEditor';
@@ -114,6 +116,8 @@ export function PropertiesPanel() {
         {node.type === 'template' && <TemplateProperties id={node.id} data={node.data as TemplateNodeData} onChange={updateNodeData} />}
         {node.type === 'gridjoin' && <GridJoinProperties id={node.id} data={node.data as GridJoinNodeData} onChange={updateNodeData} />}
         {node.type === 'gridsplit' && <GridSplitProperties id={node.id} data={node.data as GridSplitNodeData} onChange={updateNodeData} />}
+        {node.type === 'agent' && <AgentProperties id={node.id} data={node.data as unknown as AgentNodeData} onChange={updateNodeData} />}
+        {node.type === 'comfy' && <ComfyProperties id={node.id} data={node.data as unknown as ComfyNodeData} onChange={updateNodeData} />}
         {!['prompt', 'image', 'workflow', 'generate', 'model', 'viewer', 'inpaint', 'colorpick', 'overlay', 'grade', 'paint', 'group', 'template', 'gridjoin', 'gridsplit', 'netbox', 'reference', 'note'].includes(node.type ?? '') && (
           <div className="prop-section">
             <label className="prop-section-label">Type</label>

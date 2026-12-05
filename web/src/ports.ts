@@ -1,5 +1,6 @@
 import type { Node } from '@xyflow/react';
 import type { PortType, WorkflowNodeData } from './types';
+import { isGeneric, genericInputType, genericOutputType, compatible } from './generic';
 
 /** Minimal shape shared by React Flow's Connection and Edge for validation. */
 interface ConnectionLike {
@@ -87,8 +88,9 @@ export function isValidConnection(
   if (!source || !target) return false;
   if (source.id === target.id) return false;
 
-  const expected = inputType(target, conn.targetHandle);
-  const provides = sourceProvides(source);
+  const expected: string | null = isGeneric(target) ? genericInputType(target, conn.targetHandle) : inputType(target, conn.targetHandle);
+  const provides: string[] = isGeneric(source) ? [genericOutputType(source, conn.sourceHandle)].filter((x): x is string => !!x) : sourceProvides(source);
   if (expected == null || provides.length === 0) return true;
-  return provides.includes(expected);
+  // Socket types are loose: text ≈ prompt, mesh ≈ model, "any" fits anything.
+  return provides.some((p) => compatible(p, expected));
 }

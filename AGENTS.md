@@ -31,7 +31,8 @@ ComfyUI is configured via `GET/POST /api/config` (`comfyUrl`, `comfyApiKey`, `bf
 
 `mcp/server.mjs` exposes the canvas as MCP tools: `list_projects`, `create_project`,
 `get_project`, `create_asset`, `update_asset`, `create_graph`, `get_catalog`, `read_graph`,
-`edit_graph`, `run_graph`, `get_run`, `view_outputs`, `review_output`, `upload_image`.
+`edit_graph`, `run_graph`, `get_run`, `view_outputs`, `review_output`, `upload_image`,
+and for building new nodes: `make_comfy_node`, `inspect_comfy`, `agent_setup`, `test_node`.
 `run_graph` and `view_outputs` return **images** (numbered contact sheets with a legend of
 output ids, or full-size views), so the agent sees what it made directly.
 
@@ -64,7 +65,9 @@ The REST API below is what the tools call; use it directly from scripts.
 | `server/services/assetStore.js` | On-disk store. `projects/<pid>/project.json`, `projects/<pid>/assets/<aid>/asset.json`. Every graph change goes through `mutateGraph()` (versioned, atomic) |
 | `server/services/nodeCatalog.js` | **One declaration per node type**: sockets, settings, limits, help. Validation for every edit |
 | `server/services/graphOps.js` | addNode / updateNode / deleteNode / connect / disconnect / batch ops |
-| `server/services/runEngine.js` | Headless runs: plan, execute, cache, run records, outputs with provenance |
+| `server/services/runEngine.js` | Headless runs: plan, execute, cache, run records, outputs with provenance; comfy + agent nodes |
+| `server/services/genericNodes.js` | comfy/agent node kinds: validation, socket types, workflow → node inference |
+| `mcp/job-server.mjs` | MCP server given to each agent-node run (get_job / submit_revision / finish) |
 | `server/services/graphWorkflow.js` | Fills a ComfyUI template from graph values (port of `web/src/nodes/buildWorkflow.ts`) |
 | `server/routes/assets.js` | The agent API (below) |
 | `server/services/contactSheet.js` | Tiles outputs into one numbered image |
@@ -165,6 +168,46 @@ image goes downstream. Pixel nodes (Grade, Overlay, Color Pick, Grid Join, Paint
 computed by the canvas for now: a run reuses their last canvas result and adds a warning, or
 fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-only and skipped.
 
+## Creating new nodes (no code)
+
+Two generic node kinds carry their implementation **inside the node**, so an agent creates
+new behaviour by composing a node — and the graph stays the complete recipe:
+
+- **`comfy`** — any ComfyUI workflow. `data.workflow` (API format), `data.inputs`
+  (`[{name, type: text|image, bind:[{node, field}]}]`), `data.settings`
+  (`[{name, type: text|number|integer|boolean|select|seed, bind, default, min, max, options}]`),
+  `data.outputs` (`[{name, type: image|mesh, from?: [workflow node ids]}]`), `values`,
+  `count`, `seedMode`. Draft one from a workflow: `POST /api/comfy/infer-node {workflow}`
+  (MCP `make_comfy_node`); check it can run: `POST /api/comfy/inspect {workflow}`
+  (missing node classes, checkpoints, samplers).
+- **`agent`** — work done by an AI agent: `data.prompt`, `data.tools` (MCP server names,
+  e.g. `["blender"]`), `data.inputs` / `data.outputs` (any socket types), `data.limits`
+  `{ maxRevisions 1–50, timeLimitSec 20–7200 }`, optional `model`. Nodus runs **Claude Code
+  headless** (`claude -p`) with only those MCP servers plus a job server
+  (`mcp/job-server.mjs`: `get_job`, `submit_revision`, `finish`). Limits are enforced by
+  Nodus: revisions past the limit are refused; at the deadline (+20 s grace) the agent is
+  stopped and its best revision used. Every revision is saved as an output with its note
+  and score.
+
+Socket types: `text`, `image`, `mesh`, `json`, `any` (`text` ≈ `prompt`, `mesh` ≈ `model`).
+Test one node on its own: `POST G/run {nodes:[id], inputs:{socket: {text}|{imageUrl}|{outputId}|{path}}}`
+(MCP `test_node`).
+
+**Agent setup** (`config.json` → `agent`, or `POST /api/config {"agent": …}`):
+```json
+"agent": {
+  "command": "claude",
+  "mcpServers": { "blender": { "command": "uvx", "args": ["blender-mcp"] } },
+  "model": "", "permissionMode": "dontAsk", "maxTurns": 80
+}
+```
+- `command`: Claude Code must be installed and logged in (`claude --version`). On Windows, if
+  it isn't found, use the full path from `where claude`.
+- Headless runs use your Claude login. If `ANTHROPIC_API_KEY` is set in the environment,
+  Claude Code uses (and bills) that key instead.
+- `GET /api/agent` (MCP `agent_setup`) shows the command, available tool servers and running agents.
+- Tests use `scripts/mock-agent.mjs` in place of Claude: `node scripts/generic-nodes-smoke.mjs`.
+
 ## Rules worth knowing
 
 - **Versions.** Each change bumps the graph's `version`. Send `expectedVersion` to make an
@@ -205,7 +248,8 @@ its own recipe with its own runs.
 
 ## Not built yet (roadmap)
 
-1. **Headless pixel nodes** — Grade, Overlay, Color Pick, Grid Join computed on the server.
-2. **Generic ComfyUI node** — run any API-format ComfyUI workflow, alongside curated templates.
-3. **Engine bridges** — export an asset's approved outputs into a game project.
-4. **Asset briefs as checks, versions, recipes-as-examples** — see the design notes in chat history.
+1. **Node library** — save a node or a selection as a reusable preset; insert anywhere.
+2. **Subgraph and script nodes** — package a graph as one node; small sandboxed scripts.
+3. **Headless pixel nodes** — Grade, Overlay, Color Pick, Grid Join computed on the server.
+4. **Engine bridges** — export an asset's approved outputs into a game project.
+5. **Asset briefs as checks, versions, recipes-as-examples** — see the design notes in chat history.

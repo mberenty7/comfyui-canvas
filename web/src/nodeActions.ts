@@ -1,11 +1,13 @@
 import { useCanvasStore } from './store';
 import { useUI } from './ui';
 import { apiUpload } from './api';
+import { defaultAgentData, defaultComfyData } from './generic';
 
 export type NodeKind =
   | 'prompt' | 'image' | 'workflow' | 'generate' | 'model' | 'viewer'
   | 'inpaint' | 'colorpick' | 'overlay' | 'grade' | 'paint' | 'group'
-  | 'template' | 'gridjoin' | 'gridsplit' | 'netbox' | 'reference' | 'note';
+  | 'template' | 'gridjoin' | 'gridsplit' | 'netbox' | 'reference' | 'note'
+  | 'comfy' | 'agent';
 
 export interface NodeKindDef {
   type: NodeKind;
@@ -33,9 +35,11 @@ export const NODE_KINDS: NodeKindDef[] = [
   { type: 'netbox', label: '🗂 Network Box', category: 'Utility' },
   { type: 'note', label: '📝 Sticky Note', category: 'Utility' },
   { type: 'group', label: '📦 Group', category: 'Utility' },
+  { type: 'comfy', label: '🧩 ComfyUI node (any workflow)', category: 'Custom' },
+  { type: 'agent', label: '🤖 Agent node', category: 'Custom' },
 ];
 
-export const NODE_CATEGORIES = ['Inputs', 'Generate', 'Image AI', 'Color', '3D', 'Utility'];
+export const NODE_CATEGORIES = ['Inputs', 'Generate', 'Custom', 'Image AI', 'Color', '3D', 'Utility'];
 
 /** Node kinds grouped by category, optionally filtered by a search string. */
 export function groupedNodeKinds(filter = ''): { category: string; items: NodeKindDef[] }[] {
@@ -233,6 +237,12 @@ export function createNodeAt(type: NodeKind, pos: Pos) {
       break;
     case 'workflow':
       useUI.getState().openWorkflowPicker(pos);
+      break;
+    case 'comfy':
+      store.addNode('comfy', defaultComfyData() as unknown as Record<string, unknown>, { x: pos.x - 100, y: pos.y - 40 });
+      break;
+    case 'agent':
+      store.addNode('agent', defaultAgentData() as unknown as Record<string, unknown>, { x: pos.x - 100, y: pos.y - 40 });
       break;
   }
 }

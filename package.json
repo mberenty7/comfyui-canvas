@@ -12,7 +12,8 @@
     "test:api": "node scripts/agent-api-smoke.mjs",
     "test:runs": "node scripts/agent-run-smoke.mjs",
     "mcp": "node mcp/server.mjs",
-    "test:mcp": "node scripts/mcp-smoke.mjs"
+    "test:mcp": "node scripts/mcp-smoke.mjs",
+    "test:nodes": "node scripts/generic-nodes-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

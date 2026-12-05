@@ -110,6 +110,18 @@ try {
   const list = await call('get_project', { projectId: proj.id, status: 'review' });
   check('tracker status visible in project view', tracker.text.includes('review') && list.text.includes('Potion icon'), list.text);
 
+  // Authoring a node: workflow file → comfy node → test it alone.
+  const draft = await call('make_comfy_node', { path: path.join(REPO, 'templates/txt2img/workflow.json'), label: 'My SDXL' });
+  check('make_comfy_node drafts a node and checks it against ComfyUI', !draft.isError && draft.text.includes('inputs: prompt:text') && draft.text.includes('✓ every node class exists'), draft.text.slice(0, 600));
+  const data = JSON.parse(draft.text.split('data (pass as addNode data):\n')[1]);
+  const added = await call('edit_graph', { ...ids, ops: [{ op: 'addNode', ref: 'c', type: 'comfy', data }, { op: 'connect', source: (/^(n_[0-9a-f]+) = prompt/m.exec(built.text) || [])[1], target: '$c', targetHandle: 'prompt' }] });
+  check('custom comfy node added and wired', !added.isError && added.text.includes('comfy<My SDXL>'), added.text);
+  const cid = /addNode \$c → (n_[0-9a-f]+)/.exec(added.text)?.[1];
+  const tested = await call('test_node', { ...ids, nodeId: cid });
+  check('test_node runs just that node and shows the result', tested.text.includes('succeeded') && tested.images.length === 1, tested.text);
+  const setup = await call('agent_setup');
+  check('agent_setup explains agent nodes', setup.text.includes('Agent node data') && setup.text.includes('command:'), setup.text);
+
   const recipe = await call('read_graph', { ...ids });
   check('read_graph returns the recipe', recipe.text.includes('workflow<txt2img>(prompt='), recipe.text);
 } finally {

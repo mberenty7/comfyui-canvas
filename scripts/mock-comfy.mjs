@@ -127,6 +127,14 @@ http
       return res.end(buf);
     }
 
+    if (url.pathname === '/object_info') {
+      const classes = ['CheckpointLoaderSimple', 'CLIPTextEncode', 'KSampler', 'KSamplerAdvanced', 'VAEDecode', 'VAEEncode', 'EmptyLatentImage', 'SaveImage', 'PreviewImage', 'LoadImage', 'ImageBatch', 'ImageToMask', 'FeatherMask', 'VAEEncodeForInpaint', 'LoraLoader'];
+      const info = Object.fromEntries(classes.map((c) => [c, { input: { required: {} } }]));
+      info.CheckpointLoaderSimple.input.required.ckpt_name = [['juggernautXL_ragnarok.safetensors', 'sd_xl_base_1.0.safetensors']];
+      info.KSampler.input.required.sampler_name = [['euler', 'dpmpp_2m']];
+      info.KSampler.input.required.scheduler = [['normal', 'karras']];
+      return json(res, 200, info);
+    }
     if (url.pathname === '/_mock/delay' && req.method === 'POST') {
       delayMs = Number(JSON.parse((await readBody(req)).toString()).ms) || 0;
       return json(res, 200, { delayMs });

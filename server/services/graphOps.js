@@ -4,6 +4,7 @@
 
 const { newId } = require('./assetStore');
 const { CatalogError } = require('./nodeCatalog');
+const { isGeneric, patchGeneric } = require('./genericNodes');
 
 const fail = (code, message, details) => {
   throw new CatalogError(code, message, details);
@@ -67,7 +68,10 @@ function addNode(graph, catalog, { type, data, position, label }) {
 
 function updateNode(graph, catalog, nid, { data, position }) {
   const node = findNode(graph, nid);
-  if (data !== undefined) {
+  if (data !== undefined && isGeneric(node.type)) {
+    const { group, ...rest } = node.data || {};
+    node.data = { ...patchGeneric(node.type, rest, data), ...(group ? { group } : {}) };
+  } else if (data !== undefined) {
     const patch = { ...data };
     if (node.type === 'workflow') {
       if (patch.templateId !== undefined && patch.templateId !== node.data.templateId) {
@@ -192,15 +196,34 @@ function graphToText(graph, catalog, asset) {
       lines.push(`# note ${n.id}: ${String(d.text || '').replace(/\n/g, ' ')}`);
       continue;
     }
+    const args = graph.edges
+      .filter((e) => e.target === n.id)
+      .map((e) => `${e.targetHandle}=${e.source}${e.sourceHandle && e.sourceHandle !== 'out' ? `.${e.sourceHandle}` : ''}`);
+    if (isGeneric(n.type)) {
+      // Signature first (sockets), then what it does — compact, no workflow dump.
+      const sig = `(${(d.inputs || []).map((i) => `${i.name}:${i.type}`).join(', ')}) -> (${(d.outputs || []).map((o) => `${o.name}:${o.type}`).join(', ')})`;
+      const extra = [];
+      if (n.type === 'comfy') {
+        for (const st of d.settings || []) if (d.values && d.values[st.name] !== undefined) extra.push(`${st.name}=${fmt(d.values[st.name])}`);
+        if (d.count > 1) extra.push(`count=${d.count}`);
+        const classes = [...new Set(Object.values(d.workflow || {}).map((x) => x.class_type))];
+        extra.push(`workflow=[${classes.slice(0, 8).join(', ')}${classes.length > 8 ? ', …' : ''}]`);
+      } else {
+        if (d.tools?.length) extra.push(`tools=${fmt(d.tools)}`);
+        extra.push(`maxRevisions=${d.limits?.maxRevisions}`, `timeLimit=${d.limits?.timeLimitSec}s`);
+        const pr = String(d.prompt || '').replace(/\s+/g, ' ');
+        extra.push(`prompt=${fmt(pr.length > 160 ? `${pr.slice(0, 160)}…` : pr)}`);
+      }
+      const group = d.group ? `  # in ${d.group}` : '';
+      lines.push(`${n.id} = ${n.type}<${d.label || 'untitled'}>${sig}(${[...args, ...extra].join(', ')})${group}`);
+      continue;
+    }
     let decl;
     try {
       decl = catalog.getDecl(n.type);
     } catch {
       decl = { settings: [] };
     }
-    const args = graph.edges
-      .filter((e) => e.target === n.id)
-      .map((e) => `${e.targetHandle}=${e.source}${e.sourceHandle && e.sourceHandle !== 'out' ? `.${e.sourceHandle}` : ''}`);
     for (const s of decl.settings || []) {
       if (s.name === 'templateId' || s.name === 'paramValues') continue;
       const v = d[s.name];

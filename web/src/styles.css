@@ -1817,3 +1817,31 @@ body,
 .tr-group-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 2px; border-bottom: 1px solid var(--st-border); }
 .tr-group-head h2 { margin: 0; padding: 6px 0 8px; font-size: 14px; font-weight: 650; }
 .tr-group-head h2 span { font-size: 12px; font-weight: 500; color: var(--st-faint); margin-left: 4px; }
+
+/* ── Generic (ComfyUI / Agent) nodes ── */
+.gn-node { width: 230px; padding: 7px 0 8px; }
+.gn-head { display: flex; align-items: baseline; gap: 7px; padding: 0 10px 6px; border-bottom: 1px solid var(--st-border); }
+.gn-kind { font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.gn-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gn-sockets { display: flex; justify-content: space-between; gap: 6px; padding: 6px 0 2px; }
+.gn-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gn-col-out { align-items: flex-end; }
+.gn-socket { position: relative; font-size: 11px; color: var(--st-dim); height: 17px; line-height: 17px; padding: 0 12px; white-space: nowrap; }
+.gn-opt { color: var(--st-faint); margin-left: 2px; }
+.gn-handle { width: 10px !important; height: 10px !important; border: 2px solid #1a1a29 !important; }
+.gn-in .gn-handle { left: -5px !important; }
+.gn-out .gn-handle { right: -5px !important; }
+.gn-foot { font-size: 10.5px; color: var(--st-faint); padding: 4px 10px 0; }
+.gn-node .st-node-snippet { padding: 0 10px; }
+.gn-status { padding: 4px 10px 0; font-size: 11px; }
+.gn-node .st-gen-results { padding: 0 8px; }
+.gp-hint { font-size: 11px; color: var(--st-faint); margin-top: 5px; line-height: 1.45; }
+.gp-sockets { display: flex; flex-direction: column; gap: 5px; }
+.gp-socket-row { display: grid; grid-template-columns: 1fr 78px auto 30px; gap: 5px; align-items: center; }
+.gp-x { padding: 4px !important; }
+.gp-opt { font-size: 11px; color: var(--st-dim); display: flex; align-items: center; gap: 2px; }
+.gp-bad { border-color: var(--st-bad) !important; color: var(--st-bad); }
+.gp-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.gp-tool { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 8px; border-radius: 6px; background: var(--st-hover); }
+.gp-inline { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--st-faint); flex: 1; }
+.gp-sig { font-family: ui-monospace, monospace; font-size: 11px; color: var(--st-dim); line-height: 1.6; }

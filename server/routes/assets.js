@@ -12,6 +12,8 @@ const fs = require('fs');
 const ops = require('../services/graphOps');
 const { createRunEngine } = require('../services/runEngine');
 const { makeContactSheet } = require('../services/contactSheet');
+const { inferComfyNode } = require('../services/genericNodes');
+const { proxyRequest } = require('../services/comfyClient');
 
 function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
   const router = express.Router();
@@ -173,8 +175,8 @@ function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
   // is still going after `timeout` seconds — or wait is false — returns the
   // record so far (202); poll GET …/runs/:runId.
   router.post(`${G}/run`, ha(async (req, res) => {
-    const { nodes, force, dryRun, wait = true, timeout = 600 } = req.body || {};
-    const { record, done } = runs.startRun(...g(req), { nodes, force, dryRun });
+    const { nodes, force, dryRun, inputs, wait = true, timeout = 600 } = req.body || {};
+    const { record, done } = runs.startRun(...g(req), { nodes, force, dryRun, inputs });
     if (!wait) return ok(res, record, 202);
     let timer;
     const finished = await Promise.race([done.then(() => true), new Promise((r) => { timer = setTimeout(() => r(false), Math.max(1, Number(timeout) || 600) * 1000); })]);
@@ -245,6 +247,50 @@ function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
     res.set('X-Legend', JSON.stringify(legend));
     res.type(sheet.mimeType).send(sheet.buffer);
     return undefined;
+  }));
+
+  // ── Agent jobs (called by mcp/job-server.mjs inside a running agent) ──
+  const tok = (req) => req.get('X-Job-Token') || '';
+  router.get('/api/jobs/:jid', h((req) => runs.jobBrief(req.params.jid, tok(req))));
+  router.post('/api/jobs/:jid/revisions', h((req) => runs.jobRevision(req.params.jid, tok(req), req.body || {})));
+  router.post('/api/jobs/:jid/finish', h((req) => runs.jobFinish(req.params.jid, tok(req), req.body || {})));
+
+  /** Agent node setup: which command runs agents and which tool servers they may use. */
+  router.get('/api/agent', h(() => runs.agentStatus()));
+
+  // ── ComfyUI helpers for building comfy nodes ──
+  /** Draft a comfy node from an API-format workflow: { workflow, label? } → { data, notes } */
+  router.post('/api/comfy/infer-node', h((req) => inferComfyNode(req.body?.workflow, { label: req.body?.label || '' })));
+
+  /**
+   * What the connected ComfyUI has: { workflow? } → missing node classes for that
+   * workflow, plus checkpoint/LoRA lists. Lets an agent avoid building a node that can't run.
+   */
+  router.post('/api/comfy/inspect', ha(async (req) => {
+    const cfg = configRef();
+    let info;
+    try {
+      const r = await proxyRequest(cfg.comfyUrl, 'GET', '/object_info');
+      if (r.status !== 200 || typeof r.data !== 'object') throw new Error(`HTTP ${r.status}`);
+      info = r.data;
+    } catch (e) {
+      throw Object.assign(new Error(`Can't reach ComfyUI at ${cfg.comfyUrl}: ${e.message}`), { code: 'COMFY_UNREACHABLE', status: 502 });
+    }
+    const options = (cls, field) => {
+      const f = info[cls]?.input?.required?.[field];
+      return Array.isArray(f) && Array.isArray(f[0]) ? f[0] : [];
+    };
+    const wf = req.body?.workflow;
+    const used = wf && typeof wf === 'object' ? [...new Set(Object.values(wf).map((n) => n?.class_type).filter(Boolean))] : [];
+    return {
+      comfyUrl: cfg.comfyUrl,
+      nodeClassCount: Object.keys(info).length,
+      missingClasses: used.filter((c) => !info[c]),
+      checkpoints: options('CheckpointLoaderSimple', 'ckpt_name'),
+      loras: options('LoraLoader', 'lora_name'),
+      samplers: options('KSampler', 'sampler_name'),
+      schedulers: options('KSampler', 'scheduler'),
+    };
   }));
 
   router.get(`${A}/files/:name`, h((req, res) => {

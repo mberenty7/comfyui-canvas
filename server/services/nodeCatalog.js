@@ -12,6 +12,7 @@
 // names, cached connections) — the API refuses to write them.
 
 const { listTemplates, getTemplate } = require('./templateService');
+const generic = require('./genericNodes');
 
 // Same pattern as web/src/promptResolve.ts TAG_RE.
 const TAG_RE = /<([a-zA-Z_][a-zA-Z0-9_]*)>/g;
@@ -291,6 +292,52 @@ const DECLARATIONS = [
 
 const BY_TYPE = new Map(DECLARATIONS.map((d) => [d.type, d]));
 
+// Generic kinds: their sockets and implementation live inside each node
+// (see genericNodes.js). Declared here so the catalog documents them.
+DECLARATIONS.push(
+  {
+    type: 'comfy',
+    label: 'ComfyUI node',
+    category: 'Custom',
+    help:
+      'Any ComfyUI workflow as a node. data.workflow is the API-format workflow; data.inputs ([{name, type: text|image, bind:[{node, field}]}]) and data.settings ([{name, type: text|number|integer|boolean|select|seed, bind, default, min, max, options}]) say which workflow fields they write; data.outputs ([{name, type: image|mesh, from?: [workflow node ids]}]) collect results. data.values holds setting values; count + seedMode make variations. Start from POST /api/comfy/infer-node with a workflow to get a draft.',
+    inputs: 'dynamic: data.inputs',
+    outputs: 'dynamic: data.outputs',
+    settings: [
+      { name: 'label', type: 'string', default: '' },
+      { name: 'workflow', type: 'json', help: 'ComfyUI API-format workflow.' },
+      { name: 'inputs', type: 'json', help: '[{ name, type: text|image, bind: [{ node, field }], optional?, label? }]' },
+      { name: 'settings', type: 'json', help: '[{ name, type, bind: [{ node, field }], default?, min?, max?, options?, label? }]' },
+      { name: 'outputs', type: 'json', help: '[{ name, type: image|mesh, from?: [workflow node id] }]' },
+      { name: 'values', type: 'json', help: 'setting name → value (patches merge)' },
+      { name: 'count', type: 'integer', min: 1, max: 16, default: 1 },
+      { name: 'seedMode', type: 'enum', options: ['increment', 'random', 'fixed'], default: 'increment' },
+      { name: 'notes', type: 'text', help: 'Free notes (why this node exists, what to watch for).' },
+    ],
+  },
+  {
+    type: 'agent',
+    label: 'Agent node',
+    category: 'Custom',
+    help:
+      'A node whose work is done by an AI agent (Claude Code, headless) using MCP tool servers such as Blender. data.prompt says what to do; data.tools lists allowed tool servers (configured in GET /api/agent); data.inputs/outputs declare sockets (types text|image|mesh|json|any); data.limits = { maxRevisions, timeLimitSec } are enforced by Nodus. Every submitted revision is saved as an output; the final outputs feed downstream nodes.',
+    inputs: 'dynamic: data.inputs',
+    outputs: 'dynamic: data.outputs',
+    settings: [
+      { name: 'label', type: 'string', default: '' },
+      { name: 'prompt', type: 'text', help: 'The task, in plain language.' },
+      { name: 'tools', type: 'json', help: 'MCP server names, e.g. ["blender"].' },
+      { name: 'inputs', type: 'json', help: '[{ name, type, optional?, label? }]' },
+      { name: 'outputs', type: 'json', help: '[{ name, type, label? }]' },
+      { name: 'limits', type: 'json', help: '{ maxRevisions: 1–50, timeLimitSec: 20–7200 } (patches merge)' },
+      { name: 'model', type: 'string', default: '', help: 'Optional model for the agent, e.g. sonnet or opus.' },
+      { name: 'notes', type: 'text' },
+    ],
+  },
+);
+BY_TYPE.set('comfy', DECLARATIONS[DECLARATIONS.length - 2]);
+BY_TYPE.set('agent', DECLARATIONS[DECLARATIONS.length - 1]);
+
 class CatalogError extends Error {
   constructor(code, message, details) {
     super(message);
@@ -358,6 +405,7 @@ function createNodeCatalog(rootDir) {
    */
   function validatePatch(type, patch) {
     const decl = getDecl(type);
+    if (generic.isGeneric(type)) return patch; // validated as a whole by patchGeneric
     if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new CatalogError('BAD_DATA', 'data must be a JSON object of setting name → value.');
     }
@@ -382,6 +430,7 @@ function createNodeCatalog(rootDir) {
   /** Build the initial data for a new node: declared defaults + validated overrides. */
   function buildNodeData(type, data = {}) {
     const decl = getDecl(type);
+    if (generic.isGeneric(type)) return generic.buildGeneric(type, data);
     const clean = validatePatch(type, data);
     const out = { ...settingDefaults(decl), ...clean };
 
@@ -426,6 +475,7 @@ function createNodeCatalog(rootDir) {
   /** The input sockets a specific node has (resolving dynamic ones). */
   function inputsFor(node) {
     const decl = getDecl(node.type);
+    if (generic.isGeneric(node.type)) return generic.inputsOf(node);
     if (node.type === 'workflow') {
       return (node.data?.inputs || []).map((i) => ({ handle: i.name, type: i.type, label: i.label, optional: !!i.optional }));
     }
@@ -438,6 +488,7 @@ function createNodeCatalog(rootDir) {
   }
 
   function outputsFor(node) {
+    if (generic.isGeneric(node.type)) return generic.outputsOf(node);
     return getDecl(node.type).outputs;
   }
 
@@ -468,7 +519,7 @@ function createNodeCatalog(rootDir) {
         inputs: ins.map((i) => `${i.handle} (${i.type})`),
       });
     }
-    if (!out.provides.includes(input.type)) {
+    if (!out.provides.some((t) => generic.compatible(t, input.type))) {
       throw new CatalogError(
         'TYPE_MISMATCH',
         `${source.type}.${sh} provides ${out.provides.join('/')} but ${target.type}.${th} expects ${input.type}.`,
@@ -481,9 +532,11 @@ function createNodeCatalog(rootDir) {
     return {
       nodeTypes: DECLARATIONS,
       portTypes: ['prompt', 'image', 'workflow', 'model'],
+      socketTypes: generic.SOCKET_TYPES,
       notes: [
         'Socket ids are exact: use them as sourceHandle/targetHandle.',
-        'Every output socket is named "out".',
+        'Built-in nodes name their output socket "out"; comfy/agent nodes name sockets themselves (data.inputs/outputs).',
+        'Socket types: text ≈ prompt, mesh ≈ model, any connects to anything.',
         'Workflow and Template inputs are dynamic — read a node\'s actual inputs from GET …/graphs/:gid/nodes/:nid.',
       ],
     };

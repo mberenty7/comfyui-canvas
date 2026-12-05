@@ -26,6 +26,9 @@ const { getTemplate } = require('./templateService');
 const { resolveParams, buildComfyWorkflow, missingInputs } = require('./graphWorkflow');
 const { proxyRequest, uploadImageToComfy, fetchComfyBuffer } = require('./comfyClient');
 const { runBfl } = require('./bflClient');
+const { spawn } = require('child_process');
+const generic = require('./genericNodes');
+const OUTPUT_KINDS = new Set(['generate', 'comfy', 'agent']); // nodes that produce outputs
 
 const TAG_RE = /<([a-zA-Z_][a-zA-Z0-9_]*)>/g;
 const IGNORED = new Set(['note', 'netbox', 'group']); // layout only
@@ -154,12 +157,12 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
 
   // ── Planning (synchronous, so bad requests fail fast) ──
 
-  function plan(graph, targets) {
+  function plan(graph, targets, cut = () => false) {
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
     let goal = targets;
     if (!goal || goal.length === 0) {
-      goal = graph.nodes.filter((n) => n.type === 'generate').map((n) => n.id);
-      if (!goal.length) throw new RunError('NO_TARGETS', 'Nothing to run: this graph has no Generate node. Add one, or name nodes to run in "nodes".');
+      goal = graph.nodes.filter((n) => OUTPUT_KINDS.has(n.type)).map((n) => n.id);
+      if (!goal.length) throw new RunError('NO_TARGETS', 'Nothing to run: this graph has no Generate, ComfyUI or Agent node. Add one, or name nodes to run in "nodes".');
     }
     for (const id of goal) {
       if (!byId.has(id)) throw new RunError('NODE_NOT_FOUND', `No node "${id}" in this graph.`, { nodes: graph.nodes.map((n) => `${n.id} (${n.type})`) });
@@ -169,7 +172,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     const visit = (id) => {
       if (need.has(id)) return;
       need.add(id);
-      for (const e of graph.edges) if (e.target === id) visit(e.source);
+      for (const e of graph.edges) if (e.target === id && !cut(e)) visit(e.source);
     };
     goal.forEach(visit);
     const order = [];
@@ -178,7 +181,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
       if (state.get(id) === 2) return;
       if (state.get(id) === 1) throw new RunError('CYCLE', `The graph has a cycle through node ${id}.`);
       state.set(id, 1);
-      for (const e of graph.edges) if (e.target === id && need.has(e.source)) dfs(e.source);
+      for (const e of graph.edges) if (e.target === id && need.has(e.source) && !cut(e)) dfs(e.source);
       state.set(id, 2);
       order.push(id);
     };
@@ -188,9 +191,16 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
 
   // ── Start ─────────────────────────────────────
 
-  function startRun(pid, aid, gid, { nodes: targetIds, force = false, dryRun = false } = {}) {
+  function startRun(pid, aid, gid, { nodes: targetIds, force = false, dryRun = false, inputs: overrides } = {}) {
     const graph = JSON.parse(JSON.stringify(store.getGraph(pid, aid, gid))); // snapshot: later edits don't affect this run
-    const { targets, order } = plan(graph, targetIds);
+    // Test inputs (test_node): feed sample values into one node instead of its upstream wires.
+    let cut = () => false;
+    if (overrides && Object.keys(overrides).length) {
+      if (!Array.isArray(targetIds) || targetIds.length !== 1) throw new RunError('BAD_INPUTS', '"inputs" needs exactly one node in "nodes" (the node under test).');
+      const tid = targetIds[0];
+      cut = (e) => e.target === tid && e.targetHandle in overrides;
+    }
+    const { targets, order } = plan(graph, targetIds, cut);
     const rec = {
       id: newId('r'),
       projectId: pid,
@@ -211,7 +221,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     saveRecord(rec);
     const handle = { cancelled: false };
     active.set(rec.id, handle);
-    handle.promise = execute(rec, graph, order, { force, dryRun, handle })
+    handle.promise = execute(rec, graph, order, { force, dryRun, handle, cut, overrides: overrides || {}, target: targetIds?.[0] })
       .catch((e) => {
         rec.status = 'failed';
         rec.error = { code: e.code || 'RUN_FAILED', message: e.message };
@@ -226,7 +236,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
 
   // ── Execute ───────────────────────────────────
 
-  async function execute(rec, graph, order, { force, dryRun, handle }) {
+  async function execute(rec, graph, order, { force, dryRun, handle, cut = () => false, overrides = {}, target }) {
     const config = configRef();
     const results = new Map(); // nodeId → { [handle]: value }
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -244,7 +254,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
       // Gather inputs from upstream results.
       const inputs = {};
       let blocked = null;
-      for (const e of graph.edges.filter((x) => x.target === id)) {
+      for (const e of graph.edges.filter((x) => x.target === id && !cut(x))) {
         const up = results.get(e.source);
         if (!up) {
           if (rec.nodes[e.source]) blocked = e.source;
@@ -252,6 +262,18 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
         }
         const v = up[e.sourceHandle || 'out'];
         if (v) inputs[e.targetHandle] = v;
+      }
+      if (id === target) {
+        for (const [socket, v] of Object.entries(overrides)) {
+          try {
+            inputs[socket] = resolveOverride(v, ctx);
+          } catch (e) {
+            blocked = null;
+            ns.status = 'failed';
+            ns.error = { code: 'BAD_INPUTS', message: `inputs.${socket}: ${e.message}` };
+          }
+        }
+        if (ns.status === 'failed') continue;
       }
       if (blocked) {
         ns.status = 'skipped';
@@ -337,6 +359,12 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
 
       case 'generate':
         return runGenerate(node, inputs, ctx);
+
+      case 'comfy':
+        return runComfyNode(node, inputs, ctx);
+
+      case 'agent':
+        return runAgentNode(node, inputs, ctx);
 
       default:
         if (BROWSER_ONLY.has(node.type)) {
@@ -535,12 +563,12 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
       throw new RunError('COMFY_EXECUTION_ERROR', m || 'ComfyUI execution error');
     }
     const files = [];
-    for (const out of Object.values(entry.outputs || {})) {
+    for (const [outKey, out] of Object.entries(entry.outputs || {})) {
       for (const img of out.images || []) {
         if (img.type === 'temp') continue; // previews
         const q = new URLSearchParams({ filename: img.filename, subfolder: img.subfolder || '', type: img.type || 'output' });
         const { buffer } = await fetchComfyBuffer(comfyUrl, `/view?${q}`);
-        files.push({ buffer, ext: path.extname(img.filename).toLowerCase() || '.png' });
+        files.push({ buffer, ext: path.extname(img.filename).toLowerCase() || '.png', node: outKey });
       }
       const meshes = [];
       for (const arr of [out.result, out.text]) if (Array.isArray(arr)) for (const x of arr) if (typeof x === 'string' && MESH_RE.test(x)) meshes.push(x);
@@ -559,7 +587,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
             /* try next */
           }
         }
-        if (got) files.push({ buffer: got.buffer, ext: path.extname(base).toLowerCase() });
+        if (got) files.push({ buffer: got.buffer, ext: path.extname(base).toLowerCase(), node: outKey });
       }
     }
     return files;
@@ -577,6 +605,544 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     return [{ buffer, ext: p.output_format === 'jpeg' ? '.jpg' : '.png' }];
   }
 
+  // ── Shared helpers for generic nodes ──────────
+
+  const kindOfExt = (ext) => (MESH_RE.test(ext) ? 'mesh' : 'image');
+
+  /** A test input value → the same shape upstream nodes produce. */
+  function resolveOverride(v, ctx) {
+    if (v && typeof v === 'object' && typeof v.text === 'string') return { kind: 'prompt', positive: v.text, negative: '' };
+    if (typeof v === 'string') return { kind: 'prompt', positive: v, negative: '' };
+    if (v?.imageUrl) {
+      const item = itemFromData({ imageUrl: v.imageUrl });
+      if (!item) throw new Error(`can't find image ${v.imageUrl}`);
+      return { kind: 'image', items: [item] };
+    }
+    if (v?.outputId) {
+      const o = (store.getAsset(ctx.rec.projectId, ctx.rec.assetId).outputs || []).find((x) => x.id === v.outputId);
+      if (!o) throw new Error(`no output ${v.outputId} on this asset`);
+      return { kind: o.kind === 'mesh' ? 'mesh' : 'image', items: [{ file: o.path }] };
+    }
+    if (v?.path) {
+      if (!fs.existsSync(v.path)) throw new Error(`no file at ${v.path}`);
+      return { kind: kindOfExt(path.extname(v.path)), items: [{ file: v.path }] };
+    }
+    if (v?.json !== undefined) return { kind: 'json', value: v.json };
+    throw new Error('expected { text } | { imageUrl } | { outputId } | { path } | { json }');
+  }
+
+  /** Save produced files on the asset as outputs. files: [{ buffer, ext, socket? }] */
+  function persistFiles(ctx, node, files, provenance, nameBase) {
+    const { files: filesDir } = dirs(ctx.rec.projectId, ctx.rec.assetId);
+    fs.mkdirSync(filesDir, { recursive: true });
+    const stamp = ctx.rec.id.slice(2, 8);
+    return files.map((f, i) => {
+      const name = `${(nameBase || 'output').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40)}_${stamp}_${Date.now().toString(36).slice(-4)}${i}${f.ext}`;
+      fs.writeFileSync(path.join(filesDir, name), f.buffer);
+      const rec = {
+        id: newId('o'),
+        kind: kindOfExt(f.ext),
+        file: name,
+        url: fileUrl(ctx.rec.projectId, ctx.rec.assetId, name),
+        path: path.join(filesDir, name),
+        createdAt: now(),
+        approved: false,
+        provenance: { runId: ctx.rec.id, graphId: ctx.rec.graphId, graphVersion: ctx.rec.graphVersion, nodeId: node.id, ...provenance, ...(f.socket ? { socket: f.socket } : {}) },
+      };
+      copyToOutputDir(ctx.config, name, f.buffer, rec);
+      return rec;
+    });
+  }
+
+  function readCache(ctx) {
+    const { cache } = dirs(ctx.rec.projectId, ctx.rec.assetId);
+    return fs.existsSync(cache) ? JSON.parse(fs.readFileSync(cache, 'utf8')) : {};
+  }
+  function writeCache(ctx, key, entry) {
+    const { cache } = dirs(ctx.rec.projectId, ctx.rec.assetId);
+    const all = fs.existsSync(cache) ? JSON.parse(fs.readFileSync(cache, 'utf8')) : {};
+    all[key] = { ...entry, runId: ctx.rec.id, at: now() };
+    store.writeJsonAtomic(cache, all);
+  }
+  /** Socket values from a cache entry: { sockets: { name: { type, files?: [file], text? } } }. */
+  function fromCache(ctx, node, key) {
+    const hit = readCache(ctx)[key];
+    if (!hit || ctx.forced(node.id) || ctx.dryRun) return null;
+    const { files: filesDir } = dirs(ctx.rec.projectId, ctx.rec.assetId);
+    const allFiles = Object.values(hit.sockets || {}).flatMap((s) => s.files || []);
+    if (!allFiles.every((f) => fs.existsSync(path.join(filesDir, f)))) return null;
+    const ns = ctx.rec.nodes[node.id];
+    ns.status = 'cached';
+    ns.cachedFrom = hit.runId;
+    ns.outputs = hit.outputIds || [];
+    ctx.rec.outputs.push(...ns.outputs);
+    const out = {};
+    for (const [name, s] of Object.entries(hit.sockets || {})) out[name] = socketValue(s.type, (s.files || []).map((f) => path.join(filesDir, f)), s.text);
+    return out;
+  }
+  function socketValue(type, filePaths, text) {
+    if (type === 'text') return { kind: 'prompt', positive: text ?? '', negative: '' };
+    if (type === 'json') {
+      try {
+        return { kind: 'json', value: JSON.parse(text ?? 'null') };
+      } catch {
+        return { kind: 'json', value: text };
+      }
+    }
+    if (!filePaths.length && text !== undefined) return { kind: 'prompt', positive: text, negative: '' };
+    const kind = type === 'mesh' || (type === 'any' && filePaths.length && MESH_RE.test(filePaths[0])) ? 'mesh' : 'image';
+    return { kind, items: filePaths.map((file) => ({ file })) };
+  }
+  const textOf = (v) => (v?.kind === 'prompt' ? v.positive : v?.kind === 'json' ? JSON.stringify(v.value) : typeof v?.text === 'string' ? v.text : null);
+
+  // ── ComfyUI node: a workflow carried inside the node ──
+
+  async function runComfyNode(node, inputs, ctx) {
+    const d = generic.validateGeneric('comfy', JSON.parse(JSON.stringify(node.data || {})));
+    const ns = ctx.rec.nodes[node.id];
+    const given = {};
+    const prov = {};
+    for (const i of d.inputs) {
+      const v = inputs[i.name];
+      if (!v) {
+        if (!i.optional) throw new RunError('MISSING_INPUT', `Input "${i.name}" (${i.type}) is not connected.`, { inputs: d.inputs.map((x) => `${x.name}:${x.type}${x.optional ? '?' : ''}`) });
+        continue;
+      }
+      if (i.type === 'text') {
+        const text = textOf(v);
+        if (text === null) throw new RunError('TYPE_MISMATCH', `Input "${i.name}" wants text.`);
+        given[i.name] = { text };
+        prov[i.name] = { text };
+      } else {
+        const item = v.kind === 'image' ? v.items?.[0] : null;
+        if (!item) throw new RunError('TYPE_MISMATCH', `Input "${i.name}" wants an image.`);
+        given[i.name] = { item };
+        prov[i.name] = { image: fingerprint(item) };
+      }
+    }
+    const seedSetting = d.settings.find((s) => s.type === 'seed');
+    const baseSeed = seedSetting ? Number(generic.settingValue(d, seedSetting)) : undefined;
+    const seeds = seedSetting ? seedsFor({ count: d.count, seedMode: d.seedMode, baseSeed }) : Array(d.count).fill(null);
+    const values = Object.fromEntries(d.settings.map((s) => [s.name, generic.settingValue(d, s)]));
+    const key = sha1(JSON.stringify({ k: 'comfy', wf: d.workflow, inputs: d.inputs, settings: d.settings, outputs: d.outputs, values, seeds, prov }));
+    ns.cacheKey = key;
+    const cached = fromCache(ctx, node, key);
+    if (cached) return cached;
+
+    // Upload images once.
+    for (const [name, g] of Object.entries(given)) if (g.item) g.comfyName = await toComfy(g.item, ctx, name);
+
+    const sockets = Object.fromEntries(d.outputs.map((o) => [o.name, { type: o.type, files: [], recs: [] }]));
+    const credits = 0;
+    let failed = 0;
+    if (ctx.dryRun) ns.workflows = [];
+    const label = d.label || 'comfy';
+    for (const [n, seed] of seeds.entries()) {
+      if (ctx.handle.cancelled) break;
+      ns.progress = `${n + 1}/${seeds.length}`;
+      saveRecord(ctx.rec);
+      const wf = JSON.parse(JSON.stringify(d.workflow));
+      const set = (bind, value) => bind.forEach((b) => wf[b.node] && (wf[b.node].inputs[b.field] = value));
+      for (const s of d.settings) {
+        const v = s === seedSetting && seed !== null ? seed : values[s.name];
+        if (v !== undefined) set(s.bind, v);
+      }
+      for (const i of d.inputs) {
+        const g = given[i.name];
+        if (g) set(i.bind, g.text !== undefined ? g.text : g.comfyName);
+      }
+      for (const x of Object.values(wf)) if (x.class_type === 'SaveImage' && x.inputs) x.inputs.filename_prefix = `${label.replace(/[^a-z0-9_-]+/gi, '_')}_${ctx.rec.id.slice(2, 8)}`;
+      if (ctx.dryRun) {
+        ns.workflows.push(wf);
+        continue;
+      }
+      try {
+        const files = await generateComfy(wf, ctx);
+        for (const o of d.outputs) {
+          const mine = files.filter((f) => kindOfExt(f.ext) === o.type && (!o.from || o.from.includes(f.node)));
+          const recs = persistFiles(ctx, node, mine.map((f) => ({ ...f, socket: o.name })), { kind: 'comfy', label, seed, params: { ...values, ...(seedSetting && seed !== null ? { [seedSetting.name]: seed } : {}) }, inputs: prov, prompt: prov.prompt ? { positive: prov.prompt.text } : null }, label);
+          sockets[o.name].recs.push(...recs);
+        }
+      } catch (e) {
+        failed++;
+        warn(ctx, node.id, `${seed !== null ? `seed ${seed}` : `run ${n + 1}`} failed: ${e.message}`);
+        if (e.details) ns.errorDetails = e.details;
+      }
+    }
+    delete ns.progress;
+    if (ctx.dryRun) return {};
+    const allRecs = Object.values(sockets).flatMap((s) => s.recs);
+    if (!allRecs.length) throw new RunError('GENERATION_FAILED', ns.warnings?.slice(-1)[0] || 'The workflow produced no files for the declared outputs (check outputs[].from and that the workflow saves its results).');
+    store.addOutputs(ctx.rec.projectId, ctx.rec.assetId, allRecs);
+    ns.outputs = allRecs.map((o) => o.id);
+    ctx.rec.outputs.push(...ns.outputs);
+    ctx.rec.cost.credits += credits;
+    if (!failed && !ctx.handle.cancelled) {
+      writeCache(ctx, key, { outputIds: ns.outputs, sockets: Object.fromEntries(Object.entries(sockets).map(([k, s]) => [k, { type: s.type, files: s.recs.map((r) => r.file) }])) });
+    }
+    return Object.fromEntries(Object.entries(sockets).map(([k, s]) => [k, socketValue(s.type, s.recs.map((r) => r.path))]));
+  }
+
+  // ── Agent node: work done by Claude Code (headless) with MCP tools ──
+
+  const jobs = new Map(); // jobId → job (live while its agent runs)
+  const PORT = process.env.PORT || 3002;
+
+  function agentConfig(config) {
+    const a = config.agent || {};
+    return {
+      command: a.command || 'claude',
+      args: Array.isArray(a.args) ? a.args : [],
+      mcpServers: a.mcpServers && typeof a.mcpServers === 'object' ? a.mcpServers : {},
+      model: a.model || '',
+      permissionMode: a.permissionMode || 'dontAsk',
+      maxTurns: Number(a.maxTurns) || 80,
+      extraArgs: Array.isArray(a.extraArgs) ? a.extraArgs : [],
+    };
+  }
+
+  function agentStatus() {
+    const a = agentConfig(configRef());
+    return { command: a.command, args: a.args, tools: Object.keys(a.mcpServers), model: a.model || null, permissionMode: a.permissionMode, maxTurns: a.maxTurns, running: [...jobs.values()].map((j) => ({ jobId: j.id, runId: j.rec.id, nodeId: j.nodeId, revisions: j.revisions.length })) };
+  }
+
+  /** Make an input available to the agent as a file path or text. */
+  async function materialize(v, socket, jobDir, ctx) {
+    const base = { name: socket.name, type: socket.type };
+    const text = textOf(v);
+    if (text !== null && v.kind !== 'image' && v.kind !== 'mesh') return { ...base, text };
+    if (v.kind === 'model' && v.url) {
+      const p = localFromUrl(v.url);
+      if (!p) throw new RunError('MISSING_INPUT', `Input "${socket.name}": model file ${v.url} not found locally.`);
+      return { ...base, path: p };
+    }
+    const item = v.items?.[0];
+    if (!item) throw new RunError('MISSING_INPUT', `Input "${socket.name}" has no value.`);
+    if (item.file) return { ...base, path: item.file };
+    const { buffer, ext } = await itemBytes(item, ctx.config.comfyUrl);
+    const p = path.join(jobDir, 'inputs', `${socket.name}${ext}`);
+    fs.writeFileSync(p, buffer);
+    return { ...base, path: p };
+  }
+
+  function agentPrompt(d, job) {
+    const outs = d.outputs.map((o) => `${o.name} (${o.type})`).join(', ');
+    return [
+      'You are an agent node inside Nodus Operandi, a creative-asset pipeline. You run unattended: nobody will answer questions, so make reasonable choices yourself.',
+      '',
+      '## Your task',
+      d.prompt.trim(),
+      '',
+      '## How to work',
+      `1. Call get_job first. It shows your inputs (reference images inline, file paths for files), the outputs you must produce, and your limits.`,
+      `2. Use your tools${d.tools.length ? ` (${d.tools.join(', ')})` : ''} to do the work. Save every file you make under ${job.workDir} (absolute paths).`,
+      `3. After each meaningful attempt, render or save a preview image and call submit_revision with the file paths, a one-line note on what changed, and a 0–10 score for how well it matches the task. Include the model/file itself when the output is a file.`,
+      `4. Limits, enforced by Nodus: at most ${d.limits.maxRevisions} revision(s) and ${Math.round(d.limits.timeLimitSec / 60 * 10) / 10} minute(s). submit_revision tells you what is left. When satisfied, or with one revision or about a minute left, call finish with a value for every output: ${outs}. Files are absolute paths; text is plain text.`,
+      '5. Stop right after calling finish.',
+    ].join('\n');
+  }
+
+  function jobFor(jid, token) {
+    const job = jobs.get(jid);
+    if (!job || job.token !== token) throw new RunError('JOB_NOT_FOUND', 'No such running job (it may have finished or timed out).', undefined, 404);
+    return job;
+  }
+
+  function jobBrief(jid, token) {
+    const job = jobFor(jid, token);
+    const d = job.d;
+    return {
+      jobId: job.id,
+      task: d.prompt,
+      inputs: job.inputs,
+      outputs: d.outputs,
+      tools: d.tools,
+      workDir: job.workDir,
+      limits: d.limits,
+      revisionsUsed: job.revisions.length,
+      revisionsLeft: Math.max(0, d.limits.maxRevisions - job.revisions.length),
+      secondsLeft: Math.max(0, Math.round((job.deadline - Date.now()) / 1000)),
+      revisions: job.revisions.map((r) => ({ n: r.n, note: r.note, score: r.score, files: r.files.map((f) => f.path) })),
+    };
+  }
+
+  function checkFile(p) {
+    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new RunError('BAD_FILE', `File paths must be absolute: ${JSON.stringify(p)}`);
+    if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new RunError('BAD_FILE', `No file at ${p}`);
+    if (fs.statSync(p).size > 500 * 1024 * 1024) throw new RunError('BAD_FILE', `${p} is larger than 500 MB`);
+    return p;
+  }
+
+  function jobRevision(jid, token, { note = '', files = [], score } = {}) {
+    const job = jobFor(jid, token);
+    const d = job.d;
+    if (job.finished) throw new RunError('JOB_FINISHED', 'finish was already called; stop now.', undefined, 409);
+    if (Date.now() > job.deadline) {
+      job.hitTimeLimit = true;
+      throw new RunError('TIME_UP', 'The time limit is reached. Call finish now with your best files.', undefined, 409);
+    }
+    if (job.revisions.length >= d.limits.maxRevisions) {
+      throw new RunError('REVISION_LIMIT', `No revisions left (limit ${d.limits.maxRevisions}). Call finish now with your best files.`, undefined, 409);
+    }
+    if (!Array.isArray(files) || !files.length) throw new RunError('BAD_FILE', 'submit_revision needs at least one file (a preview render).');
+    const paths = files.map(checkFile);
+    const n = job.revisions.length + 1;
+    const recs = persistFiles(
+      job.ctx,
+      job.node,
+      paths.map((p) => ({ buffer: fs.readFileSync(p), ext: path.extname(p).toLowerCase() || '.bin' })),
+      { kind: 'agent', label: d.label || 'agent', revision: n, note: String(note), score: score ?? null, prompt: { positive: d.prompt } },
+      `${d.label || 'agent'}_r${n}`,
+    );
+    store.addOutputs(job.rec.projectId, job.rec.assetId, recs);
+    job.revisions.push({ n, note: String(note), score: typeof score === 'number' ? score : null, files: recs.map((r, i) => ({ path: r.path, src: paths[i], kind: r.kind, id: r.id })) });
+    const ns = job.rec.nodes[job.nodeId];
+    ns.progress = `revision ${n}/${d.limits.maxRevisions}`;
+    ns.outputs = [...(ns.outputs || []), ...recs.map((r) => r.id)];
+    job.rec.outputs.push(...recs.map((r) => r.id));
+    saveRecord(job.rec);
+    const left = d.limits.maxRevisions - n;
+    const secs = Math.max(0, Math.round((job.deadline - Date.now()) / 1000));
+    return { revision: n, revisionsLeft: left, secondsLeft: secs, outputs: recs.map((r) => r.id), message: left ? `Revision ${n} saved. ${left} left, ${secs}s left.` : `Revision ${n} saved — that was the last one. Call finish now.` };
+  }
+
+  function jobFinish(jid, token, { outputs = {}, note = '' } = {}) {
+    const job = jobFor(jid, token);
+    if (job.finished) throw new RunError('JOB_FINISHED', 'finish was already called.', undefined, 409);
+    const d = job.d;
+    const clean = {};
+    for (const [k, v] of Object.entries(outputs || {})) {
+      const o = d.outputs.find((x) => x.name === k);
+      if (!o) throw new RunError('UNKNOWN_SOCKET', `No output "${k}".`, { outputs: d.outputs.map((x) => `${x.name} (${x.type})`) });
+      if (['image', 'mesh'].includes(o.type) || (o.type === 'any' && typeof v === 'string' && path.isAbsolute(v))) clean[k] = { path: checkFile(v) };
+      else clean[k] = { text: typeof v === 'string' ? v : JSON.stringify(v) };
+    }
+    if (Date.now() > job.deadline) job.hitTimeLimit = true;
+    job.finished = { outputs: clean, note: String(note) };
+    // Give the agent a moment to wrap up, then stop it.
+    setTimeout(() => job.stop?.('finished'), 30000).unref?.();
+    const missing = d.outputs.filter((o) => !clean[o.name]).map((o) => o.name);
+    return { ok: true, message: missing.length ? `Finished. Not provided (best revision used instead): ${missing.join(', ')}. You can stop now.` : 'Finished. You can stop now.' };
+  }
+
+  async function runAgentNode(node, inputs, ctx) {
+    const d = generic.validateGeneric('agent', JSON.parse(JSON.stringify(node.data || {})));
+    if (!d.prompt.trim()) throw new RunError('NO_PROMPT', 'This agent node has no prompt — say what it should do.');
+    const cfg = agentConfig(ctx.config);
+    for (const t of d.tools) {
+      if (!cfg.mcpServers[t]) throw new RunError('UNKNOWN_TOOL', `Tool server "${t}" is not configured. Add it to config.agent.mcpServers (POST /api/config).`, { configured: Object.keys(cfg.mcpServers) });
+    }
+    const ns = ctx.rec.nodes[node.id];
+    const { base } = dirs(ctx.rec.projectId, ctx.rec.assetId);
+    const jobId = newId('j');
+    const jobDir = path.join(base, 'jobs', jobId);
+    fs.mkdirSync(path.join(jobDir, 'inputs'), { recursive: true });
+    fs.mkdirSync(path.join(jobDir, 'work'), { recursive: true });
+
+    const jobInputs = [];
+    const prov = {};
+    for (const i of d.inputs) {
+      const v = inputs[i.name];
+      if (!v) {
+        if (!i.optional) throw new RunError('MISSING_INPUT', `Input "${i.name}" (${i.type}) is not connected.`, { inputs: d.inputs.map((x) => `${x.name}:${x.type}`) });
+        continue;
+      }
+      const m = await materialize(v, i, jobDir, ctx);
+      jobInputs.push(m);
+      prov[i.name] = m.path ? `file:${sha1(fs.readFileSync(m.path))}` : m.text;
+    }
+    const key = sha1(JSON.stringify({ k: 'agent', prompt: d.prompt, tools: d.tools, inputs: d.inputs, outputs: d.outputs, limits: d.limits, model: d.model, prov }));
+    ns.cacheKey = key;
+    const cached = fromCache(ctx, node, key);
+    if (cached) {
+      fs.rmSync(jobDir, { recursive: true, force: true });
+      return cached;
+    }
+
+    const job = { id: jobId, token: crypto.randomBytes(16).toString('hex'), nodeId: node.id, node, rec: ctx.rec, ctx, d, inputs: jobInputs, dir: jobDir, workDir: path.join(jobDir, 'work'), revisions: [], finished: null, deadline: Date.now() + d.limits.timeLimitSec * 1000 };
+    const prompt = agentPrompt(d, job);
+    const mcpConfig = {
+      mcpServers: {
+        nodus_job: {
+          command: process.execPath,
+          args: [path.join(rootDir, 'mcp', 'job-server.mjs')],
+          env: { NODUS_URL: `http://127.0.0.1:${PORT}`, NODUS_JOB_ID: job.id, NODUS_JOB_TOKEN: job.token },
+        },
+        ...Object.fromEntries(d.tools.map((t) => [t, cfg.mcpServers[t]])),
+      },
+    };
+    const cfgPath = path.join(jobDir, 'mcp-config.json');
+    fs.writeFileSync(cfgPath, JSON.stringify(mcpConfig, null, 2));
+    const allowed = ['mcp__nodus_job__*', ...d.tools.map((t) => `mcp__${t}__*`)];
+    const args = [
+      ...cfg.args,
+      '-p',
+      'Follow the task in the piped input.',
+      '--verbose',
+      '--output-format',
+      'stream-json',
+      '--mcp-config',
+      cfgPath,
+      '--strict-mcp-config',
+      '--permission-mode',
+      cfg.permissionMode,
+      '--allowedTools',
+      allowed.join(','),
+      '--disallowedTools',
+      'Bash,Edit,Write,NotebookEdit,WebFetch',
+      '--max-turns',
+      String(cfg.maxTurns),
+      ...((d.model || cfg.model) ? ['--model', d.model || cfg.model] : []),
+      ...cfg.extraArgs,
+    ];
+    if (ctx.dryRun) {
+      ns.agentPlan = { command: cfg.command, args, prompt, tools: d.tools };
+      fs.rmSync(jobDir, { recursive: true, force: true });
+      return {};
+    }
+    fs.writeFileSync(path.join(jobDir, 'prompt.md'), prompt);
+    jobs.set(job.id, job);
+    ns.agent = { jobId: job.id, revisions: 0, maxRevisions: d.limits.maxRevisions, timeLimitSec: d.limits.timeLimitSec, costUsd: null, turns: 0 };
+    ns.progress = `starting agent…`;
+    saveRecord(ctx.rec);
+
+    const log = fs.createWriteStream(path.join(jobDir, 'agent.log'));
+    const tail = [];
+    const exit = await new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn(cfg.command, args, { cwd: jobDir, env: { ...process.env, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '5000' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      } catch (e) {
+        resolve({ error: e });
+        return;
+      }
+      let stopping = null;
+      job.stop = (why) => {
+        if (stopping || child.exitCode !== null) return;
+        stopping = why;
+        child.kill('SIGINT'); // ends the turn cleanly
+        setTimeout(() => child.exitCode === null && child.kill('SIGTERM'), 15000).unref?.();
+        setTimeout(() => child.exitCode === null && child.kill('SIGKILL'), 25000).unref?.();
+      };
+      const timer = setInterval(() => {
+        if (Date.now() > job.deadline + 20000) job.stop('time limit'); // 20s grace to call finish
+        else if (ctx.handle.cancelled) job.stop('cancelled');
+      }, 1000);
+      let buf = '';
+      child.stdout.on('data', (chunk) => {
+        log.write(chunk);
+        buf += chunk;
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          try {
+            const m = JSON.parse(line);
+            if (m.type === 'assistant') {
+              ns.agent.turns++;
+              const txt = (m.message?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(' ').trim();
+              if (txt) tail.push(txt.slice(0, 300));
+            } else if (m.type === 'result') {
+              if (typeof m.total_cost_usd === 'number') ns.agent.costUsd = m.total_cost_usd;
+              if (m.is_error || (m.subtype && m.subtype !== 'success')) tail.push(`result: ${m.subtype || 'error'} ${String(m.result || '').slice(0, 300)}`);
+            } else if (m.type === 'system' && m.subtype === 'init' && Array.isArray(m.mcp_servers)) {
+              const bad = m.mcp_servers.filter((x) => x.status && x.status !== 'connected');
+              if (bad.length) tail.push(`MCP servers not connected: ${bad.map((x) => `${x.name} (${x.status})`).join(', ')}`);
+            }
+          } catch {
+            tail.push(line.slice(0, 300));
+          }
+          if (tail.length > 20) tail.shift();
+        }
+      });
+      child.stderr.on('data', (chunk) => {
+        log.write(chunk);
+        tail.push(String(chunk).trim().slice(0, 300));
+        if (tail.length > 20) tail.shift();
+      });
+      child.on('error', (e) => {
+        clearInterval(timer);
+        resolve({ error: e });
+      });
+      child.on('close', (code) => {
+        clearInterval(timer);
+        resolve({ code, stopping });
+      });
+      child.stdin.end(prompt);
+    });
+    log.end();
+    jobs.delete(job.id);
+    delete ns.progress;
+    ns.agent.revisions = job.revisions.length;
+    ns.agent.finished = !!job.finished;
+    if (exit.stopping === 'time limit' || job.hitTimeLimit) {
+      ns.agent.timedOut = true;
+      warn(ctx, node.id, exit.stopping === 'time limit' ? 'time limit reached — agent stopped; using its best revision' : 'time limit reached — agent wrapped up with what it had');
+    }
+    if (exit.error) {
+      const hint = exit.error.code === 'ENOENT' ? ` Install Claude Code, or set config.agent.command to its full path (run "where claude" / "which claude").` : '';
+      throw new RunError('AGENT_START_FAILED', `Couldn't start "${cfg.command}": ${exit.error.message}.${hint}`);
+    }
+    if (exit.stopping === 'cancelled') throw new RunError('CANCELLED', 'cancelled');
+
+    // Final outputs: what finish named, else the best revision (highest score, else latest).
+    const best = [...job.revisions].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.n - a.n)[0];
+    const latestOfKind = (kind) => {
+      const pool = best ? [best, ...[...job.revisions].reverse()] : [];
+      for (const r of pool) {
+        const f = r.files.find((x) => x.kind === kind);
+        if (f) return f;
+      }
+      return null;
+    };
+    const result = {};
+    const finalRecs = [];
+    const sockets = {};
+    for (const o of d.outputs) {
+      const given = job.finished?.outputs?.[o.name];
+      if (given?.text !== undefined) {
+        result[o.name] = socketValue(o.type, [], given.text);
+        sockets[o.name] = { type: o.type, text: given.text };
+        continue;
+      }
+      if (given?.path) {
+        const existing = job.revisions.flatMap((r) => r.files).find((f) => f.src === given.path || f.path === given.path);
+        let file = existing?.path;
+        if (!file) {
+          const [rec] = persistFiles(ctx, node, [{ buffer: fs.readFileSync(given.path), ext: path.extname(given.path).toLowerCase() || '.bin', socket: o.name }], { kind: 'agent', label: d.label || 'agent', final: true, note: job.finished.note, prompt: { positive: d.prompt } }, `${d.label || 'agent'}_${o.name}`);
+          finalRecs.push(rec);
+          file = rec.path;
+        }
+        result[o.name] = socketValue(o.type, [file]);
+        sockets[o.name] = { type: o.type, files: [path.basename(file)] };
+        continue;
+      }
+      const want = o.type === 'mesh' ? 'mesh' : o.type === 'image' || o.type === 'any' ? 'image' : null;
+      const f = want ? latestOfKind(want) : null;
+      if (f) {
+        result[o.name] = socketValue(o.type, [f.path]);
+        sockets[o.name] = { type: o.type, files: [path.basename(f.path)] };
+      } else if (o.type === 'text' && best) {
+        result[o.name] = socketValue('text', [], best.note);
+        sockets[o.name] = { type: 'text', text: best.note };
+      }
+    }
+    if (finalRecs.length) {
+      store.addOutputs(ctx.rec.projectId, ctx.rec.assetId, finalRecs);
+      ns.outputs = [...(ns.outputs || []), ...finalRecs.map((r) => r.id)];
+      ctx.rec.outputs.push(...finalRecs.map((r) => r.id));
+    }
+    if (!Object.keys(result).length) {
+      throw new RunError('AGENT_NO_RESULT', `The agent ended without submitting anything${ns.agent.timedOut ? ' (time limit reached)' : ''}. Last messages: ${tail.slice(-4).join(' | ') || '(none)'}`);
+    }
+    if (exit.code && !job.finished && !job.revisions.length) warn(ctx, node.id, `agent exited with code ${exit.code}`);
+    if (job.finished && !ns.agent.timedOut) {
+      writeCache(ctx, key, { outputIds: ns.outputs || [], sockets });
+    }
+    return result;
+  }
+
   // Keep the existing behaviour: if an output folder is configured, copy results
   // there with a JSON sidecar.
   function copyToOutputDir(config, name, buffer, rec) {
@@ -591,7 +1157,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     }
   }
 
-  return { startRun, getRun, listRuns, cancelRun, RunError };
+  return { startRun, getRun, listRuns, cancelRun, RunError, jobBrief, jobRevision, jobFinish, agentStatus };
 }
 
 module.exports = { createRunEngine, RunError };
