@@ -55,6 +55,8 @@ output ids, or full-size views), so the agent sees what it made directly.
   temp dir, `nodus-server.log`). Set `NODUS_AUTOSTART=0` to turn that off.
 - Check it: `npm run mock:comfy &` then `COMFY_URL=http://localhost:8189 npm run test:mcp`.
 
+New to it? `docs/CHAT-TUTORIAL.md` walks through using Nodus from a normal chat.
+
 The REST API below is what the tools call; use it directly from scripts.
 
 ## Map of the code
