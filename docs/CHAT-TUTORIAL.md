@@ -8,7 +8,8 @@ A hands-on tour of driving Nodus Operandi from a normal **Claude Desktop** chat,
 
 ## Before you start
 
-- The `nodus` tools are connected in Claude Desktop (see AGENTS.md → *Claude Desktop*).
+- The `nodus` tools are connected in Claude Desktop: in the repo folder run
+  `npm run register:desktop`, then fully quit and reopen Claude Desktop.
   In a new chat, the tools/connectors button by the message box lists **nodus**.
 - You don't have to start the server yourself: the first tool call starts it.
 - Claude asks permission before using a tool. Pick **Always allow** for the nodus tools

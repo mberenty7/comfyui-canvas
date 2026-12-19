@@ -38,7 +38,9 @@ output ids, or full-size views), so the agent sees what it made directly.
 
 - **Claude Code**: `.mcp.json` in the repo registers it — open Claude Code in this folder and
   approve the `nodus` server.
-- **Claude Desktop**: Settings → Developer → Edit Config, add the server to
+- **Claude Desktop**: run `npm run register:desktop` in the repo folder (finds Claude Desktop's
+  config, backs it up, adds `nodus` with this machine's paths), then fully quit and reopen
+  Claude Desktop. Or by hand: Settings → Developer → Edit Config, add the server to
   `claude_desktop_config.json`, then fully quit and reopen Claude Desktop. Use absolute
   paths (Desktop doesn't start in this folder). Windows (double the backslashes):
   ```json

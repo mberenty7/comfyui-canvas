@@ -13,7 +13,8 @@
     "test:runs": "node scripts/agent-run-smoke.mjs",
     "mcp": "node mcp/server.mjs",
     "test:mcp": "node scripts/mcp-smoke.mjs",
-    "test:nodes": "node scripts/generic-nodes-smoke.mjs"
+    "test:nodes": "node scripts/generic-nodes-smoke.mjs",
+    "register:desktop": "node scripts/register-claude-desktop.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
