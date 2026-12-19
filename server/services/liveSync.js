@@ -11,6 +11,8 @@ const { WebSocketServer } = require('ws');
 
 function attachLiveSync(httpServer, events) {
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  // Listen errors (e.g. port in use) are reported by the HTTP server's own handler.
+  wss.on('error', () => {});
 
   const broadcast = (msg) => {
     const data = JSON.stringify(msg);

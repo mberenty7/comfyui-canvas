@@ -1029,5 +1029,18 @@ const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`ComfyUI backend: ${config.comfyUrl}`);
 });
 
+httpServer.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`\nNodus Operandi is already running on port ${PORT} (maybe started by Claude Desktop).`);
+    console.error(`Open http://localhost:${PORT}/ — or to restart it, stop the running one first:`);
+    console.error(process.platform === 'win32'
+      ? `  Stop-Process -Id (Get-NetTCPConnection -LocalPort ${PORT} -State Listen).OwningProcess -Force`
+      : `  kill $(lsof -t -i :${PORT})`);
+    console.error('then run "npm start" again. (Or use another port: set PORT=3003.)\n');
+    process.exit(1);
+  }
+  throw e;
+});
+
 // Live sync for the canvas (agent edits + run progress appear as they happen).
 attachLiveSync(httpServer, assetStore.events);
