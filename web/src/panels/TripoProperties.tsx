@@ -90,7 +90,7 @@ export function TripoProperties({ id, data, onChange }: { id: string; data: Reco
   useEffect(() => {
     fetch('/api/config')
       .then((r) => r.json())
-      .then((c: { tripoApiKey?: string }) => setHasKey(!!c.tripoApiKey))
+      .then((c: { secrets?: Record<string, { set: boolean }> }) => setHasKey(!!c.secrets?.tripoApiKey?.set)) // keys are write-only
       .catch(() => setHasKey(null));
   }, []);
 

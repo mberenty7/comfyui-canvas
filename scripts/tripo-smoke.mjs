@@ -4,8 +4,12 @@
 // is already running). Needs the canvas server and the mock ComfyUI:
 //   npm run mock:comfy &   COMFY_URL=http://localhost:8189 npm start &
 //   npm run test:tripo [canvasUrl]
-// Your Tripo settings (key, base URL) are restored afterwards.
+// Your Tripo settings (key, base URL) are restored afterwards: the server never
+// returns keys, so a key saved in config.json is read from that file (this script
+// runs next to the server). If TRIPO_API_KEY is set for the server, it wins over
+// anything set here, so the checks that need a specific (fake) key are skipped.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +58,23 @@ try {
 
 const saved = await (await fetch(`${BASE}/api/config`)).json();
 const setConfig = (c) => fetch(`${BASE}/api/config`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) });
-const restore = { tripoApiKey: saved.tripoApiKey ?? '', tripoBaseUrl: saved.tripoBaseUrl ?? '', tripoPollMs: saved.tripoPollMs ?? '', tripoTimeoutSec: saved.tripoTimeoutSec ?? '' };
+const keyStatus = saved.secrets?.tripoApiKey || { set: false, source: null };
+const envKey = keyStatus.source === 'env';
+let fileKey = null;
+if (keyStatus.source === 'file') {
+  try {
+    fileKey = JSON.parse(fs.readFileSync(path.join(REPO, 'config.json'), 'utf8')).tripoApiKey || null;
+  } catch {
+    /* not readable */
+  }
+  if (!fileKey) {
+    console.log('A Tripo key is saved on this server but config.json is not readable from here, so it could not be restored afterwards. Run this next to the server.');
+    process.exit(1);
+  }
+}
+// null clears a key (keys are write-only); '' keeps it.
+const restore = { tripoApiKey: fileKey ?? null, tripoBaseUrl: saved.tripoBaseUrl ?? '', tripoPollMs: saved.tripoPollMs ?? '', tripoTimeoutSec: saved.tripoTimeoutSec ?? '' };
+if (envKey) console.log('  (TRIPO_API_KEY is set for the server: key-specific error checks are skipped)');
 await setConfig({ tripoApiKey: 'tsk_test', tripoBaseUrl: `${MOCK}/v3`, tripoPollMs: 150, tripoTimeoutSec: 60 });
 
 const project = must(await call('POST', '/api/projects', { name: 'Tripo test' }));
@@ -150,13 +170,12 @@ try {
   check('bad option combination refused before paying', combo.nodes[t].error?.code === 'TRIPO_BAD_OPTIONS' && /generate_parts/.test(combo.nodes[t].error.message) && (await mock('/_mock/tasks')).length === nTasks, combo.nodes[t]);
   must(await call('PATCH', `${G}/nodes/${t}`, { data: { generate_parts: false } }));
 
-  await setConfig({ tripoApiKey: '' });
+  if (!envKey) {
+  await setConfig({ tripoApiKey: null });
   const noKey = must(await call('POST', `${G}/run`, { nodes: [t], force: [t] }));
   check('no key → TRIPO_NO_KEY with how to set it', noKey.status === 'failed' && noKey.nodes[t].error?.code === 'TRIPO_NO_KEY' && /tripoApiKey/.test(noKey.nodes[t].error.message), noKey.nodes[t]);
-  if (!process.env.TRIPO_API_KEY) {
-    const noKeyBal = await call('GET', '/api/tripo/balance');
-    check('balance check without a key says so', !noKeyBal.ok && noKeyBal.error.code === 'TRIPO_NO_KEY', noKeyBal);
-  }
+  const noKeyBal = await call('GET', '/api/tripo/balance');
+  check('balance check without a key says so', !noKeyBal.ok && noKeyBal.error.code === 'TRIPO_NO_KEY', noKeyBal);
 
   await setConfig({ tripoApiKey: 'tsk_bad' });
   const auth = must(await call('POST', `${G}/run`, { nodes: [t], force: [t] }));
@@ -169,8 +188,9 @@ try {
   await setConfig({ tripoApiKey: 'tsk_busy' });
   const busy = must(await call('POST', `${G}/run`, { nodes: [t], force: [t] }));
   check('concurrency limit → retried with Retry-After, then TRIPO_RATE_LIMITED', busy.nodes[t].error?.code === 'TRIPO_RATE_LIMITED' && busy.nodes[t].ms >= 2500, busy.nodes[t]);
-
   await setConfig({ tripoApiKey: 'tsk_test' });
+  }
+
   await mock('/_mock/fail-next', { error_code: 2007, error_message: 'could not reconstruct the object' });
   const failed = must(await call('POST', `${G}/run`, { nodes: [t], force: [t] }));
   check('failed task → TRIPO_TASK_FAILED with Tripo’s reason', failed.nodes[t].error?.code === 'TRIPO_TASK_FAILED' && /could not reconstruct/.test(failed.nodes[t].error.message), failed.nodes[t]);

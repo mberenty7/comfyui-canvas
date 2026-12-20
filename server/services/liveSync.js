@@ -9,8 +9,9 @@
 
 const { WebSocketServer } = require('ws');
 
-function attachLiveSync(httpServer, events) {
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+function attachLiveSync(httpServer, events, { allowed } = {}) {
+  // Same rule as HTTP: only pages served from this machine may connect.
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws', verifyClient: allowed ? (info) => allowed(info.req.headers).ok : undefined });
   // Listen errors (e.g. port in use) are reported by the HTTP server's own handler.
   wss.on('error', () => {});
 

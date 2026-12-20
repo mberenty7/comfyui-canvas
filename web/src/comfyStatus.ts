@@ -3,9 +3,12 @@ import { create } from 'zustand';
 export interface ComfyConfig {
   comfyUrl: string;
   outputDir: string;
+  /** API keys are write-only: the server never sends them back (see `secrets`). */
   comfyApiKey: string;
   bflApiKey: string;
   tripoApiKey: string;
+  /** Whether each key is set, and whether it comes from config.json or an environment variable. */
+  secrets?: Record<string, { set: boolean; source: 'env' | 'file' | null }>;
 }
 
 interface ComfyStatusState {
