@@ -10,6 +10,7 @@ const createWorkflowRouter = require('./server/routes/workflow');
 const createAssetsRouter = require('./server/routes/assets');
 const { createAssetStore } = require('./server/services/assetStore');
 const { attachLiveSync } = require('./server/services/liveSync');
+const { createHostGuard, publicConfig, applyConfigPatch, effectiveConfig } = require('./server/services/security');
 const multer = require('multer');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -17,6 +18,10 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3002;
+// Only this machine by default. HOST=0.0.0.0 serves other devices on your network
+// too — there is no login, so only do that on a network you trust.
+const HOST = process.env.HOST || '127.0.0.1';
+const hostGuard = createHostGuard({ bindHost: HOST });
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 const REFERENCES_DIR = path.join(__dirname, 'references');
 const CONFIG_FILE = path.join(__dirname, 'config.json');
@@ -24,28 +29,27 @@ const CONFIG_FILE = path.join(__dirname, 'config.json');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(REFERENCES_DIR, { recursive: true });
 
-// Load or create config
+// Config: config.json (not in git) on top of defaults. API keys may instead come
+// from environment variables (COMFY_API_KEY, BFL_API_KEY, TRIPO_API_KEY, …), which
+// win over the file. `fileConfig` is what's stored; `config` is what the app uses.
 function loadConfig() {
-  if (fs.existsSync(CONFIG_FILE)) {
-    return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-  }
-  return {
-    comfyUrl: process.env.COMFY_URL || 'http://localhost:8188',
-    outputDir: process.env.OUTPUT_DIR || '',
-    comfyApiKey: process.env.COMFY_API_KEY || '',
-    bflApiKey: process.env.BFL_API_KEY || '',
-  };
+  const defaults = { comfyUrl: process.env.COMFY_URL || 'http://localhost:8188', outputDir: process.env.OUTPUT_DIR || '' };
+  if (fs.existsSync(CONFIG_FILE)) return { ...defaults, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) };
+  return defaults;
 }
 
-function saveConfig(config) {
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+function saveConfig(cfg) {
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2));
 }
 
-let config = loadConfig();
+let fileConfig = loadConfig();
+let config = effectiveConfig(fileConfig);
 
 const MODELS_DIR = path.join(__dirname, 'models');
 fs.mkdirSync(MODELS_DIR, { recursive: true });
 
+// First: only answer requests meant for this machine (see server/services/security.js).
+app.use(hostGuard.middleware);
 app.use(express.json({ limit: '50mb' }));
 // Routing:
 //   /        → React app (public/dist) — the default
@@ -72,14 +76,16 @@ app.use(createAssetsRouter({ rootDir: __dirname, configRef: () => config, store:
 
 // ── Config ───────────────────────────────────
 
+// Keys never leave the server: the browser only learns whether each is set.
 app.get('/api/config', (req, res) => {
-  res.json(config);
+  res.json(publicConfig(fileConfig, config));
 });
 
 app.post('/api/config', (req, res) => {
-  config = { ...config, ...req.body };
-  saveConfig(config);
-  res.json(config);
+  fileConfig = applyConfigPatch(fileConfig, req.body || {});
+  saveConfig(fileConfig);
+  config = effectiveConfig(fileConfig);
+  res.json(publicConfig(fileConfig, config));
 });
 
 // ── Image Upload ─────────────────────────────
@@ -1024,8 +1030,9 @@ app.post('/api/blockout/stylize', async (req, res) => {
 });
 // ── Start ────────────────────────────────────
 
-const httpServer = app.listen(PORT, '0.0.0.0', () => {
+const httpServer = app.listen(PORT, HOST, () => {
   console.log(`Nodus Operandi: http://localhost:${PORT}`);
+  if (HOST === '0.0.0.0' || HOST === '::') console.log('⚠ Open to other devices on your network (HOST=' + HOST + '). There is no login — use only on a trusted network.');
   console.log(`ComfyUI backend: ${config.comfyUrl}`);
 });
 
@@ -1043,4 +1050,4 @@ httpServer.on('error', (e) => {
 });
 
 // Live sync for the canvas (agent edits + run progress appear as they happen).
-attachLiveSync(httpServer, assetStore.events);
+attachLiveSync(httpServer, assetStore.events, { allowed: hostGuard.allowed });

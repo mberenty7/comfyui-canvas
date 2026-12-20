@@ -212,6 +212,24 @@ Test one node on its own: `POST G/run {nodes:[id], inputs:{socket: {text}|{image
 - `GET /api/agent` (MCP `agent_setup`) shows the command, available tool servers and running agents.
 - Tests use `scripts/mock-agent.mjs` in place of Claude: `node scripts/generic-nodes-smoke.mjs`.
 
+## Security (local-first)
+
+- The server listens on **this machine only** (`127.0.0.1`). To use it from other devices,
+  start it with `HOST=0.0.0.0` (add hostnames they use to `ALLOWED_HOSTS=name1,name2`).
+  There is no login, so only do that on a network you trust. (Reaching *out* to ComfyUI on
+  another machine is unaffected.)
+- Requests must be addressed to localhost, and browser requests must come from a page
+  served by Nodus. Other websites and DNS-rebinding tricks get `403 FORBIDDEN_HOST`; the
+  `/ws` live-sync socket applies the same rule (`server/services/security.js`).
+- **API keys are write-only.** `GET /api/config` never returns them, only
+  `secrets: { comfyApiKey: { set, source: "file" | "env" | null }, … }`. In `POST /api/config` a
+  non-empty string sets a key, `null` removes it, and `""` leaves it unchanged. MCP server env
+  values under `agent.mcpServers` are shown masked and kept when the mask is sent back.
+- Keys can live in **environment variables** instead of `config.json`, and these take
+  precedence: `COMFY_API_KEY`, `BFL_API_KEY`, `TRIPO_API_KEY`, `GEMINI_API_KEY`
+  (Windows: `[Environment]::SetEnvironmentVariable('TRIPO_API_KEY','…','User')`, then restart
+  the server).
+
 ## Rules worth knowing
 
 - **Versions.** Each change bumps the graph's `version`. Send `expectedVersion` to make an
