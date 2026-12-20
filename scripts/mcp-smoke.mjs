@@ -23,11 +23,18 @@ const check = (label, cond, extra) => {
   }
 };
 
-const client = new Client({ name: 'mcp-smoke', version: '1.0.0' });
-await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'mcp/server.mjs')], env: { ...process.env }, stderr: 'inherit' }));
+const connect = async (env = {}) => {
+  const c = new Client({ name: 'mcp-smoke', version: '1.0.0' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'mcp/server.mjs')], env: { ...process.env, ...env }, stderr: 'inherit' }));
+  return c;
+};
+const client = await connect();
+// A second MCP server whose tools stop waiting after 2 s, to check the
+// "still running → get_run" path without making every other check slow.
+let shortClient = null;
 
-const call = async (name, args = {}) => {
-  const r = await client.callTool({ name, arguments: args });
+const call = async (name, args = {}, c = client) => {
+  const r = await c.callTool({ name, arguments: args });
   const texts = r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
   const images = r.content.filter((c) => c.type === 'image');
   return { isError: r.isError, text: texts, images };
@@ -87,15 +94,18 @@ try {
 
   // A slow render (longer than the tool's wait): run_graph hands back the run id,
   // get_run wait:true picks it up — what happens with real ComfyUI batches.
+  // Uses a server with a 2 s tool wait; each of the 4 images takes 1.5 s here.
   const COMFY = process.env.COMFY_URL || 'http://localhost:8189';
-  await fetch(`${COMFY}/_mock/delay`, { method: 'POST', body: JSON.stringify({ ms: 4000 }) });
+  shortClient = await connect({ NODUS_TOOL_WAIT: '2' });
+  const shortCall = (name, args) => call(name, args, shortClient);
+  await fetch(`${COMFY}/_mock/delay`, { method: 'POST', body: JSON.stringify({ ms: 1500 }) });
   try {
-    const slow = await call('run_graph', { ...ids, force: true });
+    const slow = await shortCall('run_graph', { ...ids, force: true });
     const rid = slow.text.match(/run (r_[0-9a-f]+)/)?.[1];
     check('a run longer than the tool wait returns early with the run id', slow.text.includes('Still running') && rid, slow.text);
     let waited;
-    for (let i = 0; i < 10; i++) {
-      waited = await call('get_run', { ...ids, runId: rid, wait: true });
+    for (let i = 0; i < 30; i++) {
+      waited = await shortCall('get_run', { ...ids, runId: rid, wait: true });
       if (!waited.text.includes('Still running')) break;
     }
     check('get_run wait:true finishes and shows the contact sheet', waited.text.includes('succeeded') && waited.images.length === 1, waited.text);
@@ -127,6 +137,7 @@ try {
 } finally {
   await fetch(`${process.env.NODUS_URL || process.env.CANVAS_URL || 'http://localhost:3002'}/api/projects/${proj.id}`, { method: 'DELETE' });
   await client.close();
+  if (shortClient) await shortClient.close();
 }
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
 process.exit(failures ? 1 : 0);
