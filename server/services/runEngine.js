@@ -28,7 +28,8 @@ const { proxyRequest, uploadImageToComfy, fetchComfyBuffer } = require('./comfyC
 const { runBfl } = require('./bflClient');
 const { spawn } = require('child_process');
 const generic = require('./genericNodes');
-const OUTPUT_KINDS = new Set(['generate', 'comfy', 'agent']); // nodes that produce outputs
+const tripoApi = require('./providers/tripo');
+const OUTPUT_KINDS = new Set(['generate', 'comfy', 'agent', 'tripo']); // nodes that produce outputs
 
 const TAG_RE = /<([a-zA-Z_][a-zA-Z0-9_]*)>/g;
 const IGNORED = new Set(['note', 'netbox', 'group']); // layout only
@@ -162,7 +163,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     let goal = targets;
     if (!goal || goal.length === 0) {
       goal = graph.nodes.filter((n) => OUTPUT_KINDS.has(n.type)).map((n) => n.id);
-      if (!goal.length) throw new RunError('NO_TARGETS', 'Nothing to run: this graph has no Generate, ComfyUI or Agent node. Add one, or name nodes to run in "nodes".');
+      if (!goal.length) throw new RunError('NO_TARGETS', 'Nothing to run: this graph has no Generate, ComfyUI, Agent or Tripo node. Add one, or name nodes to run in "nodes".');
     }
     for (const id of goal) {
       if (!byId.has(id)) throw new RunError('NODE_NOT_FOUND', `No node "${id}" in this graph.`, { nodes: graph.nodes.map((n) => `${n.id} (${n.type})`) });
@@ -365,6 +366,9 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
 
       case 'agent':
         return runAgentNode(node, inputs, ctx);
+
+      case 'tripo':
+        return runTripoNode(node, inputs, ctx);
 
       default:
         if (BROWSER_ONLY.has(node.type)) {
@@ -1141,6 +1145,230 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
       writeCache(ctx, key, { outputIds: ns.outputs || [], sockets });
     }
     return result;
+  }
+
+  // ── Tripo node: image → 3D through Tripo's own API ──
+  // One paid task per run. The task id is written to the run record and to
+  // tripo-pending.json (keyed like the cache) as soon as Tripo hands it out, so a
+  // restart, a cancel or a timeout doesn't lose a task that is already paid for:
+  // the next run of the same node with the same settings and image picks it up.
+
+  const TRIPO_HELP = 'Set it in Settings (Tripo API key) or POST /api/config {"tripoApiKey": "tsk_…"}. Keys: https://developers.tripo3d.com/en/keys';
+
+  function tripoRunError(e) {
+    if (e instanceof RunError) return e;
+    const hint = e.suggestion ? ` ${e.suggestion}.` : '';
+    const req = e.requestId ? ` (request ${e.requestId})` : '';
+    const details = { httpStatus: e.httpStatus || undefined, tripoCode: e.tripoCode ?? undefined, requestId: e.requestId || undefined };
+    switch (e.kind) {
+      case 'no_key':
+        return new RunError('TRIPO_NO_KEY', `No Tripo API key configured. ${TRIPO_HELP}`);
+      case 'auth':
+        return new RunError('TRIPO_AUTH', `Tripo rejected the API key: ${e.message}.${hint} Check the key (it is shown only once when created). ${TRIPO_HELP}`, details);
+      case 'insufficient_balance':
+        return new RunError('TRIPO_INSUFFICIENT_BALANCE', `Tripo: not enough credits for this task${e.balance ? ` (balance ${e.balance.balance} credits, ${e.balance.frozen} frozen)` : ''}.${hint || ' Top up at https://developers.tripo3d.com.'} Lower-cost options: texture off, texture_quality standard, P1 instead of P2.`, details);
+      case 'forbidden':
+        return new RunError('TRIPO_FORBIDDEN', `Tripo refused the request (HTTP 403): ${e.message}.${hint}${req}`, details);
+      case 'rate_limited':
+        return new RunError('TRIPO_RATE_LIMITED', `Tripo rate or concurrency limit hit (${e.message}), still refused after retrying. Wait a minute and run again, or run fewer Tripo nodes at once (default 10 concurrent H-series tasks per account).${req}`, details);
+      case 'invalid_image':
+        return new RunError('TRIPO_INVALID_IMAGE', `Tripo can't use the input image: ${e.message}.${hint} Tripo wants a PNG/JPEG/WebP under 20 MB, at least 256×256, showing one object.${req}`, details);
+      case 'content_policy':
+        return new RunError('TRIPO_CONTENT_POLICY', `Tripo refused the image on content policy grounds: ${e.message}.${req}`, details);
+      case 'version_retired':
+        return new RunError('TRIPO_MODEL_RETIRED', `Tripo has retired this model version: ${e.message}. Pick another "model".${req}`, details);
+      case 'bad_request':
+        return new RunError('TRIPO_BAD_OPTIONS', `Tripo rejected the request: ${e.message}.${hint}${req}`, details);
+      case 'task_failed':
+        return new RunError('TRIPO_TASK_FAILED', `${e.message}. Failed tasks are not charged. Try another image, or enable_image_autofix.`, details);
+      case 'timeout':
+        return new RunError('TRIPO_TIMEOUT', `${e.message} The task keeps going on Tripo; run the node again (same settings) to pick up its result without paying twice.`, details);
+      case 'cancelled':
+        return new RunError('CANCELLED', 'cancelled — the Tripo task keeps running on Tripo\'s side (there is no cancel in their API) and may be charged; run the node again with the same settings to collect its result.');
+      case 'unreachable':
+        return new RunError('TRIPO_UNREACHABLE', `${e.message} Check the internet connection${e.message.includes('openapi.tripo3d.com') ? '' : ' and config.tripoBaseUrl'}.`, details);
+      case 'unavailable':
+      case 'server_error':
+        return new RunError('TRIPO_SERVER_ERROR', `Tripo server error (HTTP ${e.httpStatus}): ${e.message}. Try again later.${req}`, details);
+      default:
+        return new RunError('TRIPO_ERROR', `Tripo: ${e.message}${hint}${req}`, details);
+    }
+  }
+
+  function tripoPending(ctx) {
+    const file = path.join(dirs(ctx.rec.projectId, ctx.rec.assetId).base, 'tripo-pending.json');
+    const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+    return {
+      get: (key) => read()[key] || null,
+      set: (key, v) => store.writeJsonAtomic(file, { ...read(), [key]: v }),
+      del: (key) => {
+        const all = read();
+        if (key in all) {
+          delete all[key];
+          store.writeJsonAtomic(file, all);
+        }
+      },
+    };
+  }
+
+  /** Bytes Tripo accepts: PNG/JPEG under 20 MB (anything else is converted). */
+  async function tripoImage(item, ctx) {
+    const { buffer, ext } = await itemBytes(item, ctx.config.comfyUrl);
+    const ok = ['.png', '.jpg', '.jpeg'].includes(ext) && buffer.length < 19 * 1024 * 1024;
+    if (ok) return { buffer, name: `input${ext}`, mime: ext === '.png' ? 'image/png' : 'image/jpeg' };
+    const sharp = require('sharp');
+    let out = await sharp(buffer).png().toBuffer();
+    if (out.length >= 19 * 1024 * 1024) out = await sharp(buffer).resize(4096, 4096, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
+    const png = out[0] === 0x89;
+    return { buffer: out, name: png ? 'input.png' : 'input.jpg', mime: png ? 'image/png' : 'image/jpeg' };
+  }
+
+  async function runTripoNode(node, inputs, ctx) {
+    const d = node.data || {};
+    const ns = ctx.rec.nodes[node.id];
+    const item = firstImage(inputs.image);
+    // In a dry run upstream generators produce no files; a connected input is enough.
+    if (!item && !(ctx.dryRun && inputs.image)) throw new RunError('MISSING_INPUT', 'Tripo needs an image connected to its "image" input (an Image, Reference, Generate, ComfyUI node…).');
+    const { body, problems, warnings } = tripoApi.buildRequest(d);
+    if (problems.length) throw new RunError('TRIPO_BAD_OPTIONS', `These Tripo options don't go together: ${problems.join('; ')}. Nothing was sent to Tripo.`, { problems });
+    for (const w of warnings) warn(ctx, node.id, w);
+    const imageFp = fingerprint(item);
+    const key = sha1(JSON.stringify({ k: 'tripo', body, image: imageFp }));
+    ns.cacheKey = key;
+    const cached = fromCache(ctx, node, key);
+    if (cached) return cached;
+
+    const baseUrl = ctx.config.tripoBaseUrl || tripoApi.DEFAULT_BASE_URL;
+    if (ctx.dryRun) {
+      ns.tripoRequest = { method: 'POST', url: `${baseUrl.replace(/\/+$/, '')}/generation/image-to-model`, body: { input: '<file_token from POST /files>', ...body } };
+      return {};
+    }
+    const apiKey = ctx.config.tripoApiKey || process.env.TRIPO_API_KEY;
+    if (!apiKey) throw tripoRunError({ kind: 'no_key' });
+    const client = tripoApi.createTripoClient({ apiKey, baseUrl });
+    const pending = tripoPending(ctx);
+    const label = d.label || 'tripo';
+    ns.tripo = { model: body.model, taskId: null, status: 'starting', progress: 0 };
+
+    try {
+      // Resume a task an earlier (interrupted, cancelled or timed-out) run already paid for.
+      let taskId = null;
+      const prior = pending.get(key);
+      if (prior && Date.now() - Date.parse(prior.createdAt) < 6 * 24 * 3600 * 1000) {
+        taskId = prior.taskId;
+        ns.tripo.resumed = { fromRun: prior.runId, createdAt: prior.createdAt };
+        warn(ctx, node.id, `resuming Tripo task ${taskId} started by run ${prior.runId} (not paying twice)`);
+      }
+      if (!taskId) {
+        ns.progress = 'uploading image to Tripo';
+        saveRecord(ctx.rec);
+        const img = await tripoImage(item, ctx);
+        const fileToken = await client.uploadImage(img.buffer, img.name, img.mime);
+        if (ctx.handle.cancelled) throw new RunError('CANCELLED', 'cancelled (before a Tripo task was created — nothing charged)');
+        ns.progress = 'creating Tripo task';
+        saveRecord(ctx.rec);
+        taskId = await client.createImageToModel({ input: fileToken, ...body });
+        pending.set(key, { taskId, runId: ctx.rec.id, nodeId: node.id, createdAt: now() });
+      }
+      ns.tripo.taskId = taskId;
+      ns.progress = 'tripo: queued';
+      saveRecord(ctx.rec);
+
+      let task;
+      try {
+        task = await client.waitForTask(taskId, {
+          pollMs: Number(ctx.config.tripoPollMs) || 2000,
+          timeoutMs: (Number(ctx.config.tripoTimeoutSec) || 900) * 1000,
+          isCancelled: () => ctx.handle.cancelled,
+          onProgress: (t) => {
+            const p = `tripo: ${t.status || 'unknown'}${t.status === 'running' || t.progress ? ` ${t.progress ?? 0}%` : ''}`;
+            ns.tripo.status = t.status;
+            ns.tripo.progress = t.progress ?? 0;
+            if (p !== ns.progress) {
+              ns.progress = p;
+              saveRecord(ctx.rec);
+            }
+          },
+        });
+      } catch (e) {
+        // A finished-badly or unknown task won't produce anything: forget it so the next run starts fresh.
+        if (e.kind === 'task_failed' || e.kind === 'not_found') pending.del(key);
+        if (e.kind === 'not_found' && ns.tripo.resumed) throw new RunError('TRIPO_TASK_LOST', `Tripo no longer knows task ${taskId} (from run ${ns.tripo.resumed.fromRun}); run again to start a new one.`);
+        throw e;
+      }
+      Object.assign(ns.tripo, {
+        status: task.status,
+        progress: 100,
+        credits: task.credits_consumed ?? null,
+        costAmount: task.cost_amount ?? null,
+        currency: task.currency ?? null,
+        filesExpireAt: task.files_expire_at ?? null,
+      });
+
+      // Download outputs (signed URLs, kept ~7 days by Tripo).
+      ns.progress = 'downloading model';
+      saveRecord(ctx.rec);
+      const o = task.output || {};
+      const urlOf = (...vals) => vals.map((x) => (x && typeof x === 'object' ? x.url : x)).find((x) => typeof x === 'string' && x);
+      const modelUrl = urlOf(o.model_url, o.pbr_model_url, o.base_model_url, o.pbr_model, o.model, o.base_model);
+      const previewUrl = urlOf(o.rendered_image_url, o.rendered_image, o.generated_image_url);
+      if (!modelUrl) throw new RunError('TRIPO_NO_OUTPUT', `Tripo task ${taskId} succeeded but returned no model URL${task.files_expired ? ' (its files have expired)' : ''}. Output fields: ${Object.keys(o).join(', ') || 'none'}.`);
+      const files = [];
+      const mesh = await client.download(modelUrl);
+      files.push({ buffer: mesh.buffer, ext: tripoApi.extFor(modelUrl, mesh.contentType, mesh.buffer, body.quad ? '.fbx' : '.glb'), socket: 'model' });
+      if (previewUrl) {
+        try {
+          const pv = await client.download(previewUrl);
+          files.push({ buffer: pv.buffer, ext: tripoApi.extFor(previewUrl, pv.contentType, pv.buffer, '.png'), socket: 'preview' });
+        } catch (e) {
+          warn(ctx, node.id, `couldn't download the preview image: ${e.message}`);
+        }
+      } else warn(ctx, node.id, 'Tripo returned no preview image');
+
+      const { input: _omit, ...options } = body;
+      const provenance = {
+        kind: 'tripo',
+        provider: 'tripo',
+        label,
+        taskId,
+        model: body.model,
+        options,
+        seed: body.model_seed ?? null,
+        textureSeed: body.texture_seed ?? null,
+        inputs: { image: imageFp },
+        credits: ns.tripo.credits,
+        costAmount: ns.tripo.costAmount,
+        currency: ns.tripo.currency,
+        filesExpireAt: ns.tripo.filesExpireAt,
+      };
+      const recs = persistFiles(ctx, node, files, provenance, label);
+      store.addOutputs(ctx.rec.projectId, ctx.rec.assetId, recs);
+      pending.del(key);
+      ns.outputs = recs.map((r) => r.id);
+      ctx.rec.outputs.push(...ns.outputs);
+      if (typeof ns.tripo.credits === 'number') {
+        ctx.rec.cost.credits = Math.round((ctx.rec.cost.credits + ns.tripo.credits) * 100) / 100;
+        const t = (ctx.rec.cost.tripo ??= { credits: 0, amount: 0, currency: ns.tripo.currency || null });
+        t.credits = Math.round((t.credits + ns.tripo.credits) * 100) / 100;
+        if (ns.tripo.costAmount != null) t.amount = Math.round((t.amount + Number(ns.tripo.costAmount)) * 100) / 100;
+      } else warn(ctx, node.id, 'Tripo did not report the credits used');
+      delete ns.progress;
+
+      const sockets = {};
+      for (const r of recs) (sockets[r.provenance.socket] ??= { type: r.provenance.socket === 'model' ? 'mesh' : 'image', files: [] }).files.push(r.file);
+      writeCache(ctx, key, { outputIds: ns.outputs, sockets });
+      return Object.fromEntries(Object.entries(sockets).map(([k, s]) => [k, socketValue(s.type, s.files.map((f) => path.join(dirs(ctx.rec.projectId, ctx.rec.assetId).files, f)))]));
+    } catch (e) {
+      delete ns.progress;
+      if (e.kind === 'insufficient_balance') {
+        try {
+          e.balance = await client.getBalance();
+        } catch {
+          /* best effort */
+        }
+      }
+      throw tripoRunError(e);
+    }
   }
 
   // Keep the existing behaviour: if an output folder is configured, copy results

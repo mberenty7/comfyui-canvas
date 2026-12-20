@@ -53,10 +53,18 @@ export function sourceProvides(node: Node): PortType[] {
       return ['prompt'];
     case 'model':
       return ['image', 'model'];
+    case 'tripo':
+      return ['model', 'image']; // per handle: see handleProvides
     default:
       // gridsplit has no output (it spawns Image nodes).
       return [];
   }
+}
+
+/** What one output handle provides (Tripo has two: model → mesh, preview → image). */
+export function handleProvides(node: Node, handleId: string | null | undefined): PortType[] {
+  if (node.type === 'tripo') return handleId === 'preview' ? ['image'] : ['model'];
+  return sourceProvides(node);
 }
 
 /** The port type a target input handle expects, or null if unknown. */
@@ -69,6 +77,7 @@ export function inputType(node: Node, handleId: string | null | undefined): Port
   if (node.type === 'generate' && handleId === WORKFLOW_HANDLE) return 'workflow';
   if (node.type === 'viewer' && handleId === MODEL_HANDLE) return 'model';
   if (node.type === 'inpaint' && handleId === IMAGE_HANDLE) return 'image';
+  if (node.type === 'tripo' && handleId === IMAGE_HANDLE) return 'image';
   // Template tag inputs accept prompt sources (Prompt nodes or other Templates).
   if (node.type === 'template' && handleId?.startsWith('tag_')) return 'prompt';
   if (node.type && PROC_INPUTS[node.type]?.includes(handleId ?? '')) return 'image';
@@ -89,7 +98,7 @@ export function isValidConnection(
   if (source.id === target.id) return false;
 
   const expected: string | null = isGeneric(target) ? genericInputType(target, conn.targetHandle) : inputType(target, conn.targetHandle);
-  const provides: string[] = isGeneric(source) ? [genericOutputType(source, conn.sourceHandle)].filter((x): x is string => !!x) : sourceProvides(source);
+  const provides: string[] = isGeneric(source) ? [genericOutputType(source, conn.sourceHandle)].filter((x): x is string => !!x) : handleProvides(source, conn.sourceHandle);
   if (expected == null || provides.length === 0) return true;
   // Socket types are loose: text ≈ prompt, mesh ≈ model, "any" fits anything.
   return provides.some((p) => compatible(p, expected));

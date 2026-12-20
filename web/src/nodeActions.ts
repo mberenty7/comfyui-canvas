@@ -2,12 +2,13 @@ import { useCanvasStore } from './store';
 import { useUI } from './ui';
 import { apiUpload } from './api';
 import { defaultAgentData, defaultComfyData } from './generic';
+import { defaultTripoData } from './tripo';
 
 export type NodeKind =
   | 'prompt' | 'image' | 'workflow' | 'generate' | 'model' | 'viewer'
   | 'inpaint' | 'colorpick' | 'overlay' | 'grade' | 'paint' | 'group'
   | 'template' | 'gridjoin' | 'gridsplit' | 'netbox' | 'reference' | 'note'
-  | 'comfy' | 'agent';
+  | 'comfy' | 'agent' | 'tripo';
 
 export interface NodeKindDef {
   type: NodeKind;
@@ -28,6 +29,7 @@ export const NODE_KINDS: NodeKindDef[] = [
   { type: 'grade', label: '🎚 Grade', category: 'Color' },
   { type: 'overlay', label: '🟥 Overlay', category: 'Color' },
   { type: 'model', label: '🎲 3D Model', category: '3D' },
+  { type: 'tripo', label: '🧊 Tripo (image → 3D)', category: '3D' },
   { type: 'viewer', label: '👁 3D Viewer', category: '3D' },
   { type: 'colorpick', label: '🎯 Color Pick', category: '3D' },
   { type: 'gridjoin', label: '🔳 Grid Join', category: 'Utility' },
@@ -243,6 +245,9 @@ export function createNodeAt(type: NodeKind, pos: Pos) {
       break;
     case 'agent':
       store.addNode('agent', defaultAgentData() as unknown as Record<string, unknown>, { x: pos.x - 100, y: pos.y - 40 });
+      break;
+    case 'tripo':
+      store.addNode('tripo', defaultTripoData() as unknown as Record<string, unknown>, { x: pos.x - 115, y: pos.y - 40 });
       break;
   }
 }

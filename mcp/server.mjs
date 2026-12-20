@@ -134,12 +134,14 @@ function fmtRun(r) {
     if (n.ms) line += ` (${(n.ms / 1000).toFixed(1)}s)`;
     if (n.cachedFrom) line += ` from ${n.cachedFrom}`;
     if (n.agent) line += ` [agent: ${n.agent.revisions}/${n.agent.maxRevisions} revisions${n.agent.timedOut ? ', hit time limit' : ''}${n.agent.finished ? ', finished' : ''}${typeof n.agent.costUsd === 'number' ? `, $${n.agent.costUsd.toFixed(2)}` : ''}]`;
+    if (n.tripo?.taskId) line += ` [tripo task ${n.tripo.taskId}${n.tripo.status && n.status === 'running' ? `, ${n.tripo.status} ${n.tripo.progress ?? 0}%` : ''}${typeof n.tripo.credits === 'number' ? `, ${n.tripo.credits} credits${n.tripo.costAmount ? ` = ${n.tripo.costAmount} ${n.tripo.currency || ''}` : ''}` : ''}${n.tripo.resumed ? ', resumed' : ''}]`;
+    if (n.tripoRequest) line += ` [would send: ${JSON.stringify(n.tripoRequest.body)}]`;
     if (n.outputs?.length) line += ` → ${n.outputs.join(', ')}`;
     if (n.error) line += ` — ${n.error.code}: ${n.error.message}`;
     lines.push(line);
     for (const w of n.warnings || []) lines.push(`    ⚠ ${w}`);
   }
-  for (const o of r.outputDetails || []) lines.push(`  output ${o.id}: seed ${o.provenance?.seed ?? '—'} · ${o.path}`);
+  for (const o of r.outputDetails || []) lines.push(`  output ${o.id}${o.kind === 'mesh' ? ' [3D mesh]' : ''}${o.provenance?.socket ? ` (${o.provenance.socket})` : ''}: seed ${o.provenance?.seed ?? '—'} · ${o.path}`);
   return lines.join('\n');
 }
 
@@ -372,13 +374,14 @@ tool(
     let outs = await api('GET', `${A(projectId, assetId)}/outputs${qs ? `?${qs}` : ''}`);
     if (outputIds) outs = outputIds.map((id) => outs.find((o) => o.id === id)).filter(Boolean);
     else outs = outs.reverse();
+    const meshes = outs.filter((o) => o.kind === 'mesh').slice(0, 8);
     outs = outs.filter((o) => o.kind === 'image').slice(0, 4);
-    if (!outs.length) return 'No image outputs match.';
-    const content = [];
+    const content = meshes.map((o) => text(`${o.id} · 3D mesh (${o.file.split('.').pop()}) · ${o.path}${o.provenance?.taskId ? ` · tripo task ${o.provenance.taskId}` : ''} — images can't show it; its preview render is a separate image output of the same node/run`));
+    if (!outs.length) return content.length ? content : 'No image outputs match.';
     for (const o of outs) {
       const { buffer } = await image(o.url);
       const small = await sharp(buffer).resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
-      content.push(text(`${o.id} · seed ${o.provenance?.seed ?? '—'} · ${o.provenance?.template ?? ''} · prompt: ${o.provenance?.prompt?.positive ?? '—'}${o.approved ? ' · ★approved' : ''}${o.note ? ` · note: ${o.note}` : ''}`));
+      content.push(text(`${o.id} · seed ${o.provenance?.seed ?? '—'} · ${o.provenance?.template ?? (o.provenance?.kind === 'tripo' ? `tripo ${o.provenance.model} preview (task ${o.provenance.taskId})` : '')} · prompt: ${o.provenance?.prompt?.positive ?? '—'}${o.approved ? ' · ★approved' : ''}${o.note ? ` · note: ${o.note}` : ''}`));
       content.push(img(small, 'image/jpeg'));
     }
     return content;

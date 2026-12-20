@@ -18,6 +18,7 @@ import { NetBoxNode } from './NetBoxNode';
 import { ReferenceNode } from './ReferenceNode';
 import { NoteNode } from './NoteNode';
 import { GenericNode } from './GenericNode';
+import { TripoNode } from './TripoNode';
 
 /**
  * Registry of migrated node types. Types not listed here (tile-preview,
@@ -46,4 +47,5 @@ export const nodeTypes: NodeTypes = {
   note: NoteNode,
   comfy: GenericNode,
   agent: GenericNode,
+  tripo: TripoNode,
 };

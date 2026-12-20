@@ -55,7 +55,8 @@ function labelBuffer(text, width, color = [235, 235, 235]) {
 
 /**
  * items: [{ path, label, kind }] → { buffer, mimeType, width, height }
- * Mesh outputs (or unreadable files) get a placeholder tile with their label.
+ * Mesh outputs show item.preview (a render) if given; otherwise, like unreadable
+ * files, a placeholder tile.
  */
 async function makeContactSheet(items, { tile = 256, cols, format = 'jpeg' } = {}) {
   tile = Math.max(64, Math.min(1024, Number(tile) || 256));
@@ -72,9 +73,10 @@ async function makeContactSheet(items, { tile = 256, cols, format = 'jpeg' } = {
     const left = gap + (i % cols) * (tile + gap);
     const top = gap + Math.floor(i / cols) * (cellH + gap);
     let img = null;
-    if (item.kind !== 'mesh' && item.path && fs.existsSync(item.path)) {
+    const src = item.kind === 'mesh' ? item.preview : item.path;
+    if (src && fs.existsSync(src)) {
       try {
-        img = await sharp(item.path).resize(tile, tile, { fit: 'contain', background: { r: 40, g: 40, b: 40, alpha: 1 } }).png().toBuffer();
+        img = await sharp(src).resize(tile, tile, { fit: 'contain', background: { r: 40, g: 40, b: 40, alpha: 1 } }).png().toBuffer();
       } catch {
         img = null;
       }

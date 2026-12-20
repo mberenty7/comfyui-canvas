@@ -3,6 +3,8 @@ import { useCanvasStore } from '../store';
 import { runGenerate } from '../generate';
 import { useDoc, runOnServer } from '../sync';
 import { AgentProperties, ComfyProperties } from './GenericProperties';
+import { TripoProperties } from './TripoProperties';
+import { modelOf } from '../tripo';
 import type { AgentNodeData, ComfyNodeData } from '../generic';
 import { WORKFLOW_HANDLE, MODEL_HANDLE, IMAGE_HANDLE } from '../ports';
 import { useViewer3D } from '../viewer3d';
@@ -118,7 +120,8 @@ export function PropertiesPanel() {
         {node.type === 'gridsplit' && <GridSplitProperties id={node.id} data={node.data as GridSplitNodeData} onChange={updateNodeData} />}
         {node.type === 'agent' && <AgentProperties id={node.id} data={node.data as unknown as AgentNodeData} onChange={updateNodeData} />}
         {node.type === 'comfy' && <ComfyProperties id={node.id} data={node.data as unknown as ComfyNodeData} onChange={updateNodeData} />}
-        {!['prompt', 'image', 'workflow', 'generate', 'model', 'viewer', 'inpaint', 'colorpick', 'overlay', 'grade', 'paint', 'group', 'template', 'gridjoin', 'gridsplit', 'netbox', 'reference', 'note'].includes(node.type ?? '') && (
+        {node.type === 'tripo' && <TripoProperties id={node.id} data={node.data} onChange={updateNodeData} />}
+        {!['agent', 'comfy', 'tripo', 'prompt', 'image', 'workflow', 'generate', 'model', 'viewer', 'inpaint', 'colorpick', 'overlay', 'grade', 'paint', 'group', 'template', 'gridjoin', 'gridsplit', 'netbox', 'reference', 'note'].includes(node.type ?? '') && (
           <div className="prop-section">
             <label className="prop-section-label">Type</label>
             <div className="prop-value">{node.type}</div>
@@ -553,7 +556,8 @@ function ViewerProperties({
   const disconnectInput = useCanvasStore((s) => s.disconnectInput);
   const modelEdge = edges.find((e) => e.target === id && e.targetHandle === MODEL_HANDLE);
   const modelNode = modelEdge ? nodes.find((n) => n.id === modelEdge.source) : undefined;
-  const modelData = modelNode?.data as ModelNodeData | undefined;
+  useDoc((s) => s.asset?.outputs); // re-render when a Tripo node gets a new mesh
+  const modelData = modelOf(modelNode);
 
   return (
     <>
@@ -564,7 +568,7 @@ function ViewerProperties({
       <div className="prop-section">
         <label className="prop-section-label">🎲 Model Input</label>
         <div className="workflow-input-slot" style={{ color: modelEdge ? '#4caf50' : '#888' }}>
-          {modelEdge ? '✅ Connected' : "Drag a 3D Model node's port here"}
+          {modelEdge ? (modelData ? '✅ Connected' : '✅ Connected — no model yet (run it)') : "Drag a 3D Model or Tripo node's model port here"}
         </div>
         {modelEdge && (
           <button className="prop-btn" style={{ marginTop: 4, fontSize: 11, padding: '4px 8px', width: '100%' }} onClick={() => disconnectInput(id, MODEL_HANDLE)}>

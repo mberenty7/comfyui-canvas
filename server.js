@@ -34,6 +34,8 @@ function loadConfig() {
     outputDir: process.env.OUTPUT_DIR || '',
     comfyApiKey: process.env.COMFY_API_KEY || '',
     bflApiKey: process.env.BFL_API_KEY || '',
+    tripoApiKey: process.env.TRIPO_API_KEY || '',
+    tripoBaseUrl: process.env.TRIPO_BASE_URL || '',
   };
 }
 
@@ -636,6 +638,20 @@ app.post('/api/comfy/sam3-segment', async (req, res) => {
   } catch (err) {
     console.error('[SAM3] Error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Tripo (image → 3D) ───────────────────────
+// Runs go through the run engine (node type "tripo"); this only checks the key.
+app.get('/api/tripo/balance', async (req, res) => {
+  const { createTripoClient, DEFAULT_BASE_URL } = require('./server/services/providers/tripo');
+  const apiKey = config.tripoApiKey || process.env.TRIPO_API_KEY;
+  if (!apiKey) return res.status(400).json({ ok: false, error: { code: 'TRIPO_NO_KEY', message: 'No Tripo API key configured (Settings, or POST /api/config {"tripoApiKey": …}).' } });
+  try {
+    const client = createTripoClient({ apiKey, baseUrl: config.tripoBaseUrl || DEFAULT_BASE_URL, requestTimeoutMs: 15000 });
+    res.json({ ok: true, data: { ...(await client.getBalance()), baseUrl: client.base } });
+  } catch (e) {
+    res.status(e.httpStatus && e.httpStatus >= 400 ? e.httpStatus : 502).json({ ok: false, error: { code: `TRIPO_${String(e.kind || 'error').toUpperCase()}`, message: e.message, details: { tripoCode: e.tripoCode ?? undefined } } });
   }
 });
 

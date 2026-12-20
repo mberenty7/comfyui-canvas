@@ -112,6 +112,8 @@ export interface RunNodeState {
   cachedFrom?: string;
   error?: { code: string; message: string };
   warnings?: string[];
+  /** Tripo nodes: the paid task behind this result. */
+  tripo?: { taskId: string | null; model?: string; status?: string; progress?: number; credits?: number | null; costAmount?: string | null; currency?: string | null; filesExpireAt?: string | null; resumed?: { fromRun: string } };
 }
 export interface RunRecord {
   id: string;

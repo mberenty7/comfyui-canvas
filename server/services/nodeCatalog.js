@@ -13,6 +13,7 @@
 
 const { listTemplates, getTemplate } = require('./templateService');
 const generic = require('./genericNodes');
+const tripo = require('./providers/tripo');
 
 // Same pattern as web/src/promptResolve.ts TAG_RE.
 const TAG_RE = /<([a-zA-Z_][a-zA-Z0-9_]*)>/g;
@@ -199,6 +200,42 @@ const DECLARATIONS = [
       { name: 'filename', type: 'string', default: '', help: 'Original file name.' },
     ],
     internal: ['comfyName', 'format', 'fileSize'],
+  },
+  {
+    type: 'tripo',
+    label: 'Tripo (image → 3D)',
+    category: '3D',
+    help:
+      "Image → 3D model through Tripo's own API (no ComfyUI or GPU needed; needs a Tripo API key: config tripoApiKey). Connect an image to `image`; outputs `model` (the mesh, .glb — .fbx when quad is on) and `preview` (Tripo's rendered preview image). Each run is one paid Tripo task; unchanged settings + same input image reuse the cached result. Option combinations Tripo would reject are refused before anything is spent.",
+    inputs: [{ handle: 'image', type: 'image' }],
+    outputs: [
+      { handle: 'model', provides: ['model'] },
+      { handle: 'preview', provides: ['image'] },
+    ],
+    settings: [
+      label,
+      { name: 'model', type: 'enum', options: tripo.MODELS, default: 'v3.1-20260211', help: 'Tripo model. v3.1 (recommended) / v3.0: H series, detailed geometry. v3.5-20261108: H3.5 preview (no quad/low-poly; allows upscale). P1-20260311: low-poly; P2-20260801: low-poly with quad output.' },
+      { name: 'texture', type: 'boolean', default: true, help: 'Texture the model. Off = untextured geometry (cheaper).' },
+      { name: 'pbr', type: 'boolean', default: true, help: 'PBR materials (forces texture on).' },
+      { name: 'texture_quality', type: 'enum', options: ['standard', 'fast', 'detailed', 'extreme'], default: 'standard', help: 'standard; fast; detailed (higher-res); extreme (8K, extra cost).' },
+      { name: 'texture_version', type: 'enum', options: ['auto', 'v3.5-20260815', 'v3.0-20250812'], default: 'auto', help: "Texturing model. auto = Tripo's default (v3.5-20260815)." },
+      { name: 'delight', type: 'enum', options: ['auto', 'on', 'off'], default: 'auto', help: 'Remove baked-in lighting from the texture. auto = Tripo decides.' },
+      { name: 'geometry_quality', type: 'enum', options: ['standard', 'detailed'], default: 'standard', help: 'H series only. detailed = finer geometry and a higher face cap (extra cost on v3.5).' },
+      { name: 'face_limit', type: 'integer', min: 0, max: 5000000, default: 0, help: 'Max faces; 0 = automatic. Ranges depend on the model: v3.1 ≤1.5M (2M detailed), v3.0 ≤1M, v3.5 ≤2M (5M detailed), quad ≤150k, smart low-poly 500–20k (quad 500–10k), P1 50–20k, P2 48–50k (quad 48–25k).' },
+      { name: 'quad', type: 'boolean', default: false, help: 'Quad mesh (output becomes .fbx). H v3.0/v3.1 and P2 only. Without face_limit Tripo uses 10,000 faces.' },
+      { name: 'smart_low_poly', type: 'boolean', default: false, help: 'Hand-made-style low-poly retopology (H v3.0/v3.1). Use face_limit 500–20,000.' },
+      { name: 'generate_parts', type: 'boolean', default: false, help: 'Split the model into parts (H series). Needs texture and pbr off.' },
+      { name: 'upscale', type: 'boolean', default: false, help: 'Upscale the input image first (v3.5-20261108 only).' },
+      { name: 'orientation', type: 'enum', options: ['default', 'align_image'], default: 'default', help: 'align_image rotates the model to match the input image (needs texture).' },
+      { name: 'texture_alignment', type: 'enum', options: ['original_image', 'geometry'], default: 'original_image', help: 'Align the texture to the original image or to the geometry.' },
+      { name: 'export_orientation', type: 'enum', options: ['auto', '+x', '-x', '+y', '-y'], default: 'auto', help: "Which way the exported model faces. auto = Tripo's default (+x)." },
+      { name: 'auto_size', type: 'boolean', default: false, help: 'Scale the model to real-world size in metres.' },
+      { name: 'export_uv', type: 'boolean', default: true, help: 'Export UVs (off = faster, no UV unwrap).' },
+      { name: 'compress', type: 'enum', options: ['none', 'geometry'], default: 'none', help: 'geometry = meshopt-compressed .glb (smaller; H series).' },
+      { name: 'enable_image_autofix', type: 'boolean', default: false, help: 'Let Tripo clean up the input image (background, framing) before generating.' },
+      { name: 'model_seed', type: 'integer', min: -1, max: 2147483647, default: -1, help: 'Geometry seed. -1 = Tripo picks one (new nodes get a fixed random seed, so the recipe is reproducible).' },
+      { name: 'texture_seed', type: 'integer', min: -1, max: 2147483647, default: -1, help: 'Texture seed. -1 = Tripo picks one.' },
+    ],
   },
   {
     type: 'viewer',
@@ -436,6 +473,11 @@ function createNodeCatalog(rootDir) {
 
     if (type === 'generate' && data.baseSeed === undefined) out.baseSeed = Math.floor(Math.random() * 999999);
     if (type === 'generate') out.connectedWorkflow = null;
+    if (type === 'tripo') {
+      // Fixed seeds by default, so re-running the recipe asks Tripo for the same model.
+      if (data.model_seed === undefined) out.model_seed = Math.floor(Math.random() * 999999);
+      if (data.texture_seed === undefined) out.texture_seed = Math.floor(Math.random() * 999999);
+    }
 
     if (type === 'workflow') {
       if (!out.templateId) {

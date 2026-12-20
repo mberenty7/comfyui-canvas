@@ -240,7 +240,9 @@ function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
       picked.map((o, i) => ({
         path: o.path,
         kind: o.kind,
-        label: `#${i + 1}${o.provenance?.seed !== undefined ? ` S${o.provenance.seed}` : ''}${o.approved ? ' *' : ''}`,
+        // A mesh is drawn with its sibling preview render (same run + node), e.g. Tripo's.
+        preview: o.kind === 'mesh' ? all.find((x) => x.kind === 'image' && x.provenance?.runId === o.provenance?.runId && x.provenance?.nodeId === o.provenance?.nodeId)?.path : undefined,
+        label: `#${i + 1}${o.kind === 'mesh' ? ' 3D' : ''}${o.provenance?.seed !== undefined ? ` S${o.provenance.seed}` : ''}${o.approved ? ' *' : ''}`,
       })),
       { tile, cols, format },
     );

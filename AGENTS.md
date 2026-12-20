@@ -22,10 +22,12 @@ npm run mock:comfy &                       # fake ComfyUI on :8189
 COMFY_URL=http://localhost:8189 npm start &
 npm run test:api                           # graph editing checks (worked example)
 npm run test:runs                          # build → run → cache → inspect checks (worked example)
+npm run test:tripo                         # direct Tripo node against a fake Tripo (starts scripts/mock-tripo.mjs)
 ```
 
 ComfyUI is configured via `GET/POST /api/config` (`comfyUrl`, `comfyApiKey`, `bflApiKey`,
-`outputDir`). Graph editing works without ComfyUI running; runs do not (except `dryRun`).
+`tripoApiKey`, `outputDir`). Graph editing works without ComfyUI running; runs of ComfyUI nodes do
+not (except `dryRun`). Tripo and BFL nodes call their own APIs and don't need ComfyUI.
 
 ## Use it from Claude (MCP) — the easiest path
 
@@ -71,6 +73,8 @@ The REST API below is what the tools call; use it directly from scripts.
 | `server/services/graphOps.js` | addNode / updateNode / deleteNode / connect / disconnect / batch ops |
 | `server/services/runEngine.js` | Headless runs: plan, execute, cache, run records, outputs with provenance; comfy + agent nodes |
 | `server/services/genericNodes.js` | comfy/agent node kinds: validation, socket types, workflow → node inference |
+| `server/services/providers/tripo.js` | Tripo v3 API client (upload, task, poll, download) + node options → request body |
+| `scripts/mock-tripo.mjs` | Fake Tripo v3 API for tests (`npm run mock:tripo`, port 8190) |
 | `mcp/job-server.mjs` | MCP server given to each agent-node run (get_job / submit_revision / finish) |
 | `server/services/graphWorkflow.js` | Fills a ComfyUI template from graph values (port of `web/src/nodes/buildWorkflow.ts`) |
 | `server/routes/assets.js` | The agent API (below) |
@@ -138,7 +142,7 @@ POST G/ops
 ## Running graphs and looking at results
 
 - `POST G/run {nodes?, force?, dryRun?, wait?, timeout?}` — runs the graph on the server.
-  - `nodes`: what to produce (default: every Generate node). Only their upstream runs.
+  - `nodes`: what to produce (default: every Generate, ComfyUI, Agent and Tripo node). Only their upstream runs.
   - `force`: `true` or a list of node ids to ignore the cache for.
   - `dryRun`: build the exact ComfyUI workflows (in `nodes[id].workflows`) without submitting.
   - Waits by default (`timeout` 600 s) and returns the finished run record with
@@ -166,11 +170,71 @@ reused (`status: "cached"`, no ComfyUI call). Change anything upstream and only 
 stages re-run. `seedMode: "random"` never hits the cache.
 
 **What runs headlessly.** Prompt, Template, Image, Reference, Model (capture/model), Inpaint
-(with its painted mask), Workflow and Generate — ComfyUI and BFL templates alike. Generated
+(with its painted mask), Workflow and Generate — ComfyUI and BFL templates alike — plus Tripo. Generated
 images feed downstream nodes directly (e.g. txt2img → img2img); with `count > 1` the first
 image goes downstream. Pixel nodes (Grade, Overlay, Color Pick, Grid Join, Paint) are
 computed by the canvas for now: a run reuses their last canvas result and adds a warning, or
 fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-only and skipped.
+
+## Hosted 3D: the Tripo node (direct API)
+
+Rule of thumb: **local GPU models → ComfyUI; hosted APIs (Tripo, BFL, later Nano Banana) →
+direct.** ComfyUI's partner nodes only forward to the same cloud APIs, so calling them directly
+needs no ComfyUI or GPU, exposes every option, and reports what each task really cost. (The
+`tripo3-img2model` ComfyUI template is still there, so both paths can be compared.)
+
+**Setup.** Create a key at https://developers.tripo3d.com/en/keys (shown once; starts `tsk_`), then
+Settings → *Tripo API Key* → **Check** (shows your balance), or `POST /api/config
+{"tripoApiKey": "tsk_…"}`, or the `TRIPO_API_KEY` environment variable. `GET /api/tripo/balance`
+checks it from scripts. Optional config: `tripoBaseUrl` (default `https://openapi.tripo3d.com/v3`;
+tests point it at the mock), `tripoPollMs` (2000), `tripoTimeoutSec` (900).
+
+**Node `tripo`** (category 3D): input `image`; outputs `model` (the mesh — `.glb`, `.fbx` with
+`quad`; provides `model`, so it feeds a 3D Viewer or an agent's `mesh` input) and `preview`
+(Tripo's rendered image; provides `image`). Settings mirror Tripo's v3 image-to-model options:
+
+| Setting | Values (default) |
+|---|---|
+| `model` | `v3.1-20260211` (default, recommended) · `v3.0-20250812` · `v3.5-20261108` (H3.5 preview) · `P1-20260311` (low-poly) · `P2-20260801` (low-poly, quad) |
+| `texture`, `pbr` | on/on. PBR forces texture on; both off = untextured (cheaper) |
+| `texture_quality` | `standard` · `fast` · `detailed` · `extreme` (8K, extra cost) |
+| `texture_version`, `delight` | `auto` = Tripo's default |
+| `geometry_quality` | `standard` · `detailed` (H series) |
+| `face_limit` | 0 = automatic; range depends on model (v3.1 ≤1.5M, quad ≤150k, smart low-poly 500–20k, P1 50–20k, P2 48–50k) |
+| `quad`, `smart_low_poly`, `generate_parts`, `upscale` | off. `generate_parts` needs texture+pbr off; `upscale` is v3.5 only; v3.5 has no quad/low-poly |
+| `orientation`, `texture_alignment`, `export_orientation` | `default` · `original_image` · `auto` |
+| `auto_size`, `export_uv`, `compress`, `enable_image_autofix` | off · on · `none` (`geometry` = meshopt) · off |
+| `model_seed`, `texture_seed` | -1 = Tripo picks; new nodes get fixed random seeds so the recipe is reproducible |
+
+The catalog (`GET /api/catalog`) has the help text and limits for each. Combinations Tripo would
+reject are refused with `TRIPO_BAD_OPTIONS` **before** anything is uploaded or paid for.
+
+**A run** uploads the input image (`POST /files`; non-PNG/JPEG inputs are converted), creates one
+task, polls it (progress shows on the node), downloads the mesh and the preview, and saves both as
+outputs. Provenance: `taskId`, `model`, the exact `options` sent, seeds, input image fingerprint,
+`credits` / `costAmount` / `currency` as reported by Tripo, and `filesExpireAt` (Tripo deletes its
+copies after ~7 days; ours stay). The run's `cost.credits` and `cost.tripo` add them up. Cache key =
+options + input image content, so an unchanged rerun costs nothing.
+
+**Paid tasks aren't lost.** The task id is saved on the run record (`nodes[id].tripo.taskId`) and
+in the asset's `tripo-pending.json` the moment Tripo returns it. Tripo has no cancel endpoint, so
+a cancelled, timed-out or restart-interrupted run leaves the task running there; the next run of
+the same node with the same settings and image **resumes that task** instead of paying again.
+
+**Errors** (`RunError` codes): `TRIPO_NO_KEY`, `TRIPO_AUTH`, `TRIPO_INSUFFICIENT_BALANCE` (with
+your balance), `TRIPO_RATE_LIMITED` (after honouring `Retry-After`), `TRIPO_INVALID_IMAGE`,
+`TRIPO_CONTENT_POLICY`, `TRIPO_MODEL_RETIRED`, `TRIPO_BAD_OPTIONS`, `TRIPO_TASK_FAILED` (failed
+tasks aren't charged), `TRIPO_TIMEOUT`, `TRIPO_UNREACHABLE`, `TRIPO_SERVER_ERROR`. `dryRun` shows
+the exact request (`nodes[id].tripoRequest`) without calling Tripo.
+
+```json
+POST G/ops
+{ "ops": [
+  { "op": "addNode", "ref": "img", "type": "image", "data": { "imageUrl": "/uploads/crate.png" } },
+  { "op": "addNode", "ref": "t", "type": "tripo", "data": { "texture_quality": "detailed", "face_limit": 20000 } },
+  { "op": "connect", "source": "$img", "target": "$t" }
+]}
+```
 
 ## Creating new nodes (no code)
 
@@ -252,6 +316,7 @@ its own recipe with its own runs.
 
 ## Not built yet (roadmap)
 
+0. **Nano Banana (Gemini) direct** — the next hosted API to call directly, like Tripo.
 1. **Node library** — save a node or a selection as a reusable preset; insert anywhere.
 2. **Subgraph and script nodes** — package a graph as one node; small sandboxed scripts.
 3. **Headless pixel nodes** — Grade, Overlay, Color Pick, Grid Join computed on the server.

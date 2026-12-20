@@ -5,6 +5,7 @@ export interface ComfyConfig {
   outputDir: string;
   comfyApiKey: string;
   bflApiKey: string;
+  tripoApiKey: string;
 }
 
 interface ComfyStatusState {

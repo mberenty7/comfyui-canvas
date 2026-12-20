@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useComfyStatus, type ComfyConfig } from '../comfyStatus';
 
-const EMPTY: ComfyConfig = { comfyUrl: '', outputDir: '', comfyApiKey: '', bflApiKey: '' };
+const EMPTY: ComfyConfig = { comfyUrl: '', outputDir: '', comfyApiKey: '', bflApiKey: '', tripoApiKey: '' };
 
 /** Settings panel — ComfyUI URL (with Test), output dir, and API keys. */
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [cfg, setCfg] = useState<ComfyConfig>(EMPTY);
   const [testResult, setTestResult] = useState<{ text: string; color: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  const [tripoCheck, setTripoCheck] = useState<{ text: string; color: string } | null>(null);
   const recheck = useComfyStatus((s) => s.check);
 
   useEffect(() => {
@@ -51,6 +52,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     } finally {
       setTesting(false);
       recheck();
+    }
+  }
+
+  async function checkTripo() {
+    setTripoCheck({ text: 'Checking…', color: '#888' });
+    try {
+      await postConfig({ tripoApiKey: cfg.tripoApiKey.trim() });
+      const r = await (await fetch('/api/tripo/balance')).json();
+      if (r.ok) setTripoCheck({ text: `✅ Key works — balance ${r.data.balance} credits${r.data.balance_amount ? ` (${r.data.balance_amount} ${r.data.currency || ''})` : ''}`, color: '#44ff44' });
+      else setTripoCheck({ text: `❌ ${r.error?.message || 'Check failed'}`, color: '#ff4444' });
+    } catch (e) {
+      setTripoCheck({ text: `❌ ${(e as Error).message}`, color: '#ff4444' });
     }
   }
 
@@ -125,6 +138,31 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             <a href="https://api.bfl.ai" target="_blank" rel="noreferrer" style={{ color: '#00d4aa' }}>
               api.bfl.ai
             </a>
+          </p>
+        </div>
+
+        <div className="prop-section">
+          <label className="prop-section-label">Tripo API Key (image → 3D)</label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              type="password"
+              className="prop-input"
+              style={{ flex: 1 }}
+              placeholder="tsk_… — for the Tripo node (direct API, no ComfyUI)"
+              value={cfg.tripoApiKey}
+              onChange={(e) => set('tripoApiKey', e.target.value)}
+            />
+            <button className="prop-btn" style={{ padding: '4px 10px', fontSize: 11, whiteSpace: 'nowrap' }} disabled={!cfg.tripoApiKey.trim()} onClick={checkTripo}>
+              💳 Check
+            </button>
+          </div>
+          {tripoCheck && <span style={{ fontSize: 11, marginTop: 4, display: 'block', color: tripoCheck.color }}>{tripoCheck.text}</span>}
+          <p style={{ fontSize: 11, color: '#666', marginTop: 4 }}>
+            Get your key at{' '}
+            <a href="https://developers.tripo3d.com/en/keys" target="_blank" rel="noreferrer" style={{ color: '#00b894' }}>
+              developers.tripo3d.com
+            </a>{' '}
+            (shown only once when created)
           </p>
         </div>
 

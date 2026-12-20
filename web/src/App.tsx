@@ -33,6 +33,7 @@ import { PromptLibrary } from './panels/PromptLibrary';
 import { Gallery } from './panels/Gallery';
 import { Breadcrumb } from './panels/Breadcrumb';
 import { useViewer3D } from './viewer3d';
+import { modelOf } from './tripo';
 import { isValidConnection as checkConnection, MODEL_HANDLE } from './ports';
 import type { ModelNodeData } from './types';
 import { uploadImageFile, uploadModelFile, uploadReferenceFile } from './nodeActions';
@@ -215,8 +216,11 @@ function Editor() {
     } else if (node.type === 'viewer') {
       const { nodes, edges } = useCanvasStore.getState();
       const edge = edges.find((e) => e.target === node.id && e.targetHandle === MODEL_HANDLE);
-      const model = edge ? (nodes.find((n) => n.id === edge.source)?.data as ModelNodeData | undefined) : undefined;
-      if (model?.modelUrl) useViewer3D.getState().openViewer(model.modelUrl, model.filename);
+      const model = modelOf(edge ? nodes.find((n) => n.id === edge.source) : undefined);
+      if (model) useViewer3D.getState().openViewer(model.modelUrl, model.filename);
+    } else if (node.type === 'tripo') {
+      const model = modelOf(node);
+      if (model) useViewer3D.getState().openViewer(model.modelUrl, model.filename);
     }
   }
 
