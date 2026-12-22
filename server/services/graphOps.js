@@ -89,7 +89,7 @@ function updateNode(graph, catalog, nid, { data, position }) {
     if (node.type === 'template' && clean.tagDefaults) {
       clean.tagDefaults = { ...(node.data.tagDefaults || {}), ...clean.tagDefaults };
     }
-    Object.assign(node.data, clean);
+    Object.assign(node.data, node.type === 'material' ? catalog.patchMaterial(node.data, clean) : clean);
   }
   if (position !== undefined) node.position = checkPosition(position);
   return node;

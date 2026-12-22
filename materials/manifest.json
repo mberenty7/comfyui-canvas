@@ -1,0 +1,154 @@
+{
+ "materials": [
+  {
+   "id": "aged_brick",
+   "build": "4dbb7f14aa75",
+   "label": "Aged brick",
+   "sliders": [
+    {
+     "name": "mortar_width",
+     "label": "Mortar width",
+     "default": 0.011,
+     "min": 0.004,
+     "max": 0.02,
+     "step": 0.0001
+    },
+    {
+     "name": "mortar_depth",
+     "label": "Mortar depth",
+     "default": 0.45,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "wear",
+     "label": "Edge wear",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "spall",
+     "label": "Broken faces",
+     "default": 0.1,
+     "min": 0,
+     "max": 0.4,
+     "step": 0.001
+    },
+    {
+     "name": "variety",
+     "label": "Brick color variety",
+     "default": 0.6,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "lime",
+     "label": "Lime staining",
+     "default": 0.35,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "soot",
+     "label": "Soot",
+     "default": 0.35,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "moss",
+     "label": "Moss",
+     "default": 0.25,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.022,
+     "min": 0.005,
+     "max": 0.04,
+     "step": 0.0001
+    }
+   ]
+  },
+  {
+   "id": "fluvial_rock",
+   "build": "97baaa5c8b4f",
+   "label": "Eroded rock",
+   "sliders": [
+    {
+     "name": "water",
+     "label": "Water coverage",
+     "default": 0.15,
+     "min": 0,
+     "max": 0.4,
+     "step": 0.001
+    },
+    {
+     "name": "flow",
+     "label": "Channel direction",
+     "default": 36,
+     "min": -90,
+     "max": 90,
+     "step": 1
+    },
+    {
+     "name": "bend",
+     "label": "Channel bend",
+     "default": 30,
+     "min": 0,
+     "max": 60,
+     "step": 0.5
+    },
+    {
+     "name": "channels",
+     "label": "Channel count",
+     "default": 7,
+     "min": 3,
+     "max": 12,
+     "step": 0.05
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.036,
+     "min": 0.01,
+     "max": 0.06,
+     "step": 0.0005
+    },
+    {
+     "name": "erosion",
+     "label": "Erosion",
+     "default": 0.45,
+     "min": 0,
+     "max": 1.2,
+     "step": 0.01
+    },
+    {
+     "name": "sediment",
+     "label": "Sediment",
+     "default": 1,
+     "min": 0,
+     "max": 1.5,
+     "step": 0.01
+    },
+    {
+     "name": "patina",
+     "label": "Green staining",
+     "default": 1,
+     "min": 0,
+     "max": 1.4,
+     "step": 0.01
+    }
+   ]
+  }
+ ]
+}

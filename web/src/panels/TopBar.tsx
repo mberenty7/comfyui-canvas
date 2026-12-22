@@ -179,7 +179,7 @@ function BackButton() {
 function RunButton() {
   const doc = useDoc((s) => s.doc);
   const running = useDoc((s) => s.runs.some((r) => r.status === 'running' || r.status === 'queued'));
-  const hasGenerate = useCanvasStore((s) => s.nodes.some((n) => ['generate', 'comfy', 'agent', 'tripo'].includes(n.type ?? '')));
+  const hasGenerate = useCanvasStore((s) => s.nodes.some((n) => ['generate', 'comfy', 'agent', 'tripo', 'material'].includes(n.type ?? '')));
   if (!doc) {
     return (
       <button className="st-btn st-btn-primary" disabled title="Open or import an asset to run graphs on the server">
@@ -191,7 +191,7 @@ function RunButton() {
     <button
       className="st-btn st-btn-primary"
       disabled={!hasGenerate}
-      title={hasGenerate ? 'Run every Generate / ComfyUI / Agent / Tripo node on the server (unchanged ones reuse cached results)' : 'Add a Generate or Tripo node to run'}
+      title={hasGenerate ? 'Run every Generate / ComfyUI / Agent / Tripo / Material node on the server (unchanged ones reuse cached results)' : 'Add a Generate, Tripo or Material node to run'}
       onClick={() => runOnServer()}
     >
       <Icon name="play" fill size={14} /> {running ? 'Running…' : 'Run'}

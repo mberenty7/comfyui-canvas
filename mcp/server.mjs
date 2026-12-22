@@ -165,6 +165,8 @@ function fmtCatalog(cat, templates) {
       });
     if (settings.length) out.push(`  settings: ${settings.join(', ')}`);
   }
+  if (cat.materials?.length) out.push('\n# Materials — addNode {type:"material", data:{material, values:{slider: number}}}');
+  for (const m of cat.materials || []) out.push(`\n${m.id} — ${m.label}\n  values: ${m.sliders.map((s) => `${s.name} ("${s.label}") ${s.min}..${s.max} =${s.default}`).join(', ')}`);
   out.push('\n# Workflow templates — addNode {type:"workflow", data:{templateId}}; inputs become its sockets');
   for (const t of templates) {
     const ins = (t.inputs || []).map((i) => `${i.name}:${i.type}${i.optional ? '?' : ''}`).join(', ');

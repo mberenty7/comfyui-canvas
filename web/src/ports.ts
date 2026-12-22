@@ -39,6 +39,7 @@ export function sourceProvides(node: Node): PortType[] {
       return ['prompt'];
     case 'image':
     case 'reference':
+    case 'material':
       return ['image'];
     case 'workflow':
       return ['workflow'];

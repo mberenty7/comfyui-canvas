@@ -1,0 +1,25 @@
+# matlib cheat sheet (v0.1) - read this, not the source
+Recipe = `PARAMS = dict(key=("Artist label", default, min, max))` + `build(T, p)` returning `Surface.out(height, relief, name=mask)`.
+Run (inside materials/, with .venv Python): `python -m matlib preview|cook|sweep recipes/x.py --size 1024 [--set k=v] [--ref photo.jpg] [--zoom 1] [--pitch 54=ground, 68=wall]`
+Loop: preview against --ref, fix, repeat; then `sweep` every slider; then `cook --size 2048`.
+
+Units: u,v and widths are fractions of the tile (v down). Heights 0..1, multiplied by relief. noise() is mean 0, std 1. Masks 0..1.
+Every random element takes an `id`; reusing an id gives the same pattern. Leave gaps of 5+ between ids.
+
+FIELDS   T.noise(id, lo, hi, beta=1, stretch=(1,1))  lo..hi = features per tile; beta 0.1 gritty, 1 cloudy. T.u T.v
+MATHS    ss(a,b,x) smoothstep | lerp | rank(x) -> even 0..1, so thresholds are exact area fractions | profile(x, [(in,out)..]) | blur(x, .004) | warp(x,du,dv) | std
+SIM      S = T.sim: flow_channels, erode, flutes run on S, then `T.up(a, b)` to output size. Do detail after T.up.
+LAYOUT   stones(T,id,nu,nv,jitter,round) irregular cells | bricks(T,id,courses(even),per_row,gap,round) -> Cells .edge .du .dv .rand(k,lo,hi) .tilt(k,amt)
+         flow_channels(S,id,angle,swing,count) -> rank() it, low = bed
+SHAPE    erode(S,h,relief,drops=450000) -> h, silt | flutes(S,h,id) -> h, slope, grooves   (steep walls only)
+DETAIL   chips(T,id,warp_id,size) -2..2, use x.02-.06 | cracks(T,id,cells,width,where=) | pits(T,id,scale,cover) | grit(T,id,scale) -> h, Cells | grain(T,id,u,v,stretch)
+WEAR     flakes(T,id,cover,size) -> mask, depth | scratches(T,id,count,width,angle) | runs(src,length,gain) drips down | moss(T,id,h,amount,low) -> mask, tuft ; moss_color(T,id,tuft)
+WATER    pool(T,h,coverage) -> h, wet, depth, above | water_color(T,depth,id) -> colour, rim
+COLOUR   ramp(field,"hex",(pos,"hex"),..) | s=Surface(colour,rough,metal); s.paint(colour|"hex", mask, rough=, metal=); s.shade(field)
+
+Lessons
+- Colour must follow form (edges, recesses, deposits). Free-floating cloudy colour looks fake.
+- Palettes: sample the photo, then go darker and less saturated than it looks. Oranges and greens run hot.
+- Relief: ground .02-.04, brick .02, painted metal under .01. Too tall is the usual first mistake.
+- Big one-off features (large rust patch, one odd stone) give the repeat away.
+- After changing a mask, check whether it used the raw or blurred height; erosion magnifies small differences.

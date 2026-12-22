@@ -176,6 +176,30 @@ image goes downstream. Pixel nodes (Grade, Overlay, Color Pick, Grid Join, Paint
 computed by the canvas for now: a run reuses their last canvas result and adds a warning, or
 fails with `NOT_HEADLESS` if they have none. Viewer / Grid Split are display-only and skipped.
 
+## Procedural materials: the Material node
+
+Tiling PBR textures made by code: no ComfyUI, GPU or credits. Set up once with
+`npm run setup:materials` (makes `materials/.venv`; needs Python 3.10+), check with
+`npm run test:materials`. `MATERIALS_PYTHON` or config `materialsPython` points at another Python.
+
+**Node `material`** (category Generate): settings `material`, `values` ({ slider: number }; patches
+merge, `null` resets one, changing `material` resets all), `seed` (0 = the approved look), `size`.
+Outputs `basecolor`, `normal` (OpenGL), `height` (16-bit), `orm` (AO/roughness/metallic), `preview`.
+Displacement (× tile width) is in each output's provenance. Every material's sliders are in the
+catalog under `materials`. `POST /api/materials/preview {material, values, seed, view, quality}`
+returns a quick JPEG (`view`: lit, color, normal, height, roughness).
+
+**How it works.** `server/services/materials.js` keeps one Python process (`materials/worker.py`)
+running and stops it after 15 idle minutes. The library caches by content, so a slider only redoes
+what depends on it. Cache keys include a hash of the recipe and library.
+
+**Adding a material.** Read `materials/CHEATSHEET.md` (not the library source), then write one file
+in `materials/recipes/`: `LABEL`, `VIEW`, `PARAMS` (the sliders) and `build(T, p)`. It appears in the
+node after a page reload; `materials/manifest.json` is rewritten automatically — commit both. Render
+every slider at min and max before calling it done (`python -m matlib sweep …`). Put a technique in
+`matlib/tech.py` only when a second material could use it. Editing the library can change the look
+of existing materials, so re-check them.
+
 ## Hosted 3D: the Tripo node (direct API)
 
 Rule of thumb: **local GPU models → ComfyUI; hosted APIs (Tripo, BFL, later Nano Banana) →

@@ -16,6 +16,8 @@
     "test:nodes": "node scripts/generic-nodes-smoke.mjs",
     "mock:tripo": "node scripts/mock-tripo.mjs 8190",
     "test:tripo": "node scripts/tripo-smoke.mjs",
+    "setup:materials": "node scripts/setup-materials.mjs",
+    "test:materials": "node scripts/materials-smoke.mjs",
     "register:desktop": "node scripts/register-claude-desktop.mjs"
   },
   "dependencies": {

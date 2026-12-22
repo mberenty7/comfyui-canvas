@@ -477,7 +477,7 @@ function applyRun(rec: RunRecord) {
   if (rec.graphId !== useDoc.getState().doc?.graphId) return;
   const cs = useCanvasStore.getState();
   for (const [nid, n] of Object.entries(rec.nodes)) {
-    if (!['generate', 'comfy', 'agent', 'tripo'].includes(n.type)) continue;
+    if (!['generate', 'comfy', 'agent', 'tripo', 'material'].includes(n.type)) continue;
     const outs = (rec.outputDetails || []).filter((o) => o.provenance.nodeId === nid);
     const st = statusText(n, outs.length || n.outputs?.length || 0);
     cs.setGenStatus(nid, { ...st, results: outs.filter((o) => o.kind === 'image').map((o) => ({ id: o.id, url: o.url })), runId: rec.id });
@@ -516,7 +516,7 @@ export async function runOnServer(nodeIds?: string[]) {
   if (!doc) return;
   await flushSave(); // the server runs what it has stored
   const cs = useCanvasStore.getState();
-  const targets = nodeIds ?? cs.nodes.filter((n) => ['generate', 'comfy', 'agent', 'tripo'].includes(n.type ?? '')).map((n) => n.id);
+  const targets = nodeIds ?? cs.nodes.filter((n) => ['generate', 'comfy', 'agent', 'tripo', 'material'].includes(n.type ?? '')).map((n) => n.id);
   for (const id of targets) cs.setGenStatus(id, { state: 'running', text: 'Starting…' });
   try {
     const rec = await assetsApi.run(doc.projectId, doc.assetId, doc.graphId, { nodes: nodeIds });

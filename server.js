@@ -7,6 +7,7 @@ const { applyTemplateParams, applyPromptInputs, applyDefaultSeeds, applyBatchGro
 const createTemplatesRouter = require('./server/routes/templates');
 const createComfyRouter = require('./server/routes/comfy');
 const createWorkflowRouter = require('./server/routes/workflow');
+const createMaterialsRouter = require('./server/routes/materials');
 const createAssetsRouter = require('./server/routes/assets');
 const { createAssetStore } = require('./server/services/assetStore');
 const { attachLiveSync } = require('./server/services/liveSync');
@@ -71,6 +72,7 @@ const upload = multer({ dest: UPLOAD_DIR });
 app.use(createTemplatesRouter(__dirname));
 app.use(createComfyRouter({ configRef: () => config, upload, UPLOAD_DIR }));
 app.use(createWorkflowRouter({ rootDir: __dirname, configRef: () => config }));
+app.use(createMaterialsRouter({ rootDir: __dirname, configRef: () => config })); // procedural materials (Python worker)
 const assetStore = createAssetStore(__dirname);
 app.use(createAssetsRouter({ rootDir: __dirname, configRef: () => config, store: assetStore })); // projects → assets → graphs (see AGENTS.md)
 

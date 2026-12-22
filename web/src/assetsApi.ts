@@ -82,6 +82,8 @@ export interface Output {
     graphId: string;
     graphVersion: number;
     nodeId: string;
+    /** Which output socket of the node made this file (Tripo, Material…). */
+    socket?: string;
     template?: string;
     seed?: number;
     prompt?: { positive?: string; negative?: string } | null;

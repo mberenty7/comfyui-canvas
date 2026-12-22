@@ -19,6 +19,7 @@ import { ReferenceNode } from './ReferenceNode';
 import { NoteNode } from './NoteNode';
 import { GenericNode } from './GenericNode';
 import { TripoNode } from './TripoNode';
+import { MaterialNode } from './MaterialNode';
 
 /**
  * Registry of migrated node types. Types not listed here (tile-preview,
@@ -48,4 +49,5 @@ export const nodeTypes: NodeTypes = {
   comfy: GenericNode,
   agent: GenericNode,
   tripo: TripoNode,
+  material: MaterialNode,
 };

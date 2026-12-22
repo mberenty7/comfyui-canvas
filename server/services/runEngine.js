@@ -19,6 +19,7 @@
 // Random seeds never repeat, so they never hit the cache.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { newId, StoreError } = require('./assetStore');
@@ -29,7 +30,8 @@ const { runBfl } = require('./bflClient');
 const { spawn } = require('child_process');
 const generic = require('./genericNodes');
 const tripoApi = require('./providers/tripo');
-const OUTPUT_KINDS = new Set(['generate', 'comfy', 'agent', 'tripo']); // nodes that produce outputs
+const { getMaterials } = require('./materials');
+const OUTPUT_KINDS = new Set(['generate', 'comfy', 'agent', 'tripo', 'material']); // nodes that produce outputs
 
 const TAG_RE = /<([a-zA-Z_][a-zA-Z0-9_]*)>/g;
 const IGNORED = new Set(['note', 'netbox', 'group']); // layout only
@@ -163,7 +165,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     let goal = targets;
     if (!goal || goal.length === 0) {
       goal = graph.nodes.filter((n) => OUTPUT_KINDS.has(n.type)).map((n) => n.id);
-      if (!goal.length) throw new RunError('NO_TARGETS', 'Nothing to run: this graph has no Generate, ComfyUI, Agent or Tripo node. Add one, or name nodes to run in "nodes".');
+      if (!goal.length) throw new RunError('NO_TARGETS', 'Nothing to run: this graph has no Generate, ComfyUI, Agent, Tripo or Material node. Add one, or name nodes to run in "nodes".');
     }
     for (const id of goal) {
       if (!byId.has(id)) throw new RunError('NODE_NOT_FOUND', `No node "${id}" in this graph.`, { nodes: graph.nodes.map((n) => `${n.id} (${n.type})`) });
@@ -369,6 +371,9 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
 
       case 'tripo':
         return runTripoNode(node, inputs, ctx);
+
+      case 'material':
+        return runMaterialNode(node, ctx);
 
       default:
         if (BROWSER_ONLY.has(node.type)) {
@@ -641,7 +646,7 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     fs.mkdirSync(filesDir, { recursive: true });
     const stamp = ctx.rec.id.slice(2, 8);
     return files.map((f, i) => {
-      const name = `${(nameBase || 'output').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40)}_${stamp}_${Date.now().toString(36).slice(-4)}${i}${f.ext}`;
+      const name = `${(nameBase || 'output').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40)}${f.suffix ? `_${f.suffix}` : ''}_${stamp}_${Date.now().toString(36).slice(-4)}${i}${f.ext}`;
       fs.writeFileSync(path.join(filesDir, name), f.buffer);
       const rec = {
         id: newId('o'),
@@ -1368,6 +1373,45 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
         }
       }
       throw tripoRunError(e);
+    }
+  }
+
+  // ── Material node: tiling PBR maps from the Python worker ──
+
+  async function runMaterialNode(node, ctx) {
+    const d = node.data || {};
+    const ns = ctx.rec.nodes[node.id];
+    const materials = getMaterials(rootDir, configRef);
+    await materials.list(); // picks up new or edited recipes
+    const job = { material: d.material, values: materials.resolveValues(d.material, d.values), seed: Number(d.seed) || 0, size: materials.SIZES.includes(d.size) ? d.size : '2048' };
+    const build = materials.build(d.material);
+    const key = sha1(JSON.stringify({ k: 'material', ...job, build }));
+    ns.cacheKey = key;
+    const cached = fromCache(ctx, node, key);
+    if (cached) return cached;
+    if (ctx.dryRun) {
+      ns.materialRequest = job;
+      return {};
+    }
+    ns.progress = `making ${job.size}px maps`;
+    saveRecord(ctx.rec);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nodus-material-'));
+    try {
+      const r = await materials.cook({ ...job, dir: tmp });
+      if (ctx.handle.cancelled) throw new RunError('CANCELLED', 'cancelled');
+      // Preview goes last: the asset's thumbnail is its newest image.
+      const files = materials.SOCKETS.map((socket) => ({ buffer: fs.readFileSync(r.files[socket]), ext: '.png', socket, suffix: socket }));
+      const provenance = { kind: 'material', label: d.label || '', ...job, build, library: r.library, displacement: r.displacement };
+      const recs = persistFiles(ctx, node, files, provenance, d.label || d.material);
+      store.addOutputs(ctx.rec.projectId, ctx.rec.assetId, recs);
+      ns.outputs = recs.map((x) => x.id);
+      ctx.rec.outputs.push(...ns.outputs);
+      const sockets = Object.fromEntries(recs.map((x) => [x.provenance.socket, { type: 'image', files: [x.file] }]));
+      writeCache(ctx, key, { outputIds: ns.outputs, sockets });
+      return Object.fromEntries(recs.map((x) => [x.provenance.socket, socketValue('image', [x.path])]));
+    } finally {
+      delete ns.progress;
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
 

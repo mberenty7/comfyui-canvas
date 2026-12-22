@@ -4,6 +4,7 @@ import { runGenerate } from '../generate';
 import { useDoc, runOnServer } from '../sync';
 import { AgentProperties, ComfyProperties } from './GenericProperties';
 import { TripoProperties } from './TripoProperties';
+import { MaterialProperties } from './MaterialProperties';
 import { modelOf } from '../tripo';
 import type { AgentNodeData, ComfyNodeData } from '../generic';
 import { WORKFLOW_HANDLE, MODEL_HANDLE, IMAGE_HANDLE } from '../ports';
@@ -120,8 +121,9 @@ export function PropertiesPanel() {
         {node.type === 'gridsplit' && <GridSplitProperties id={node.id} data={node.data as GridSplitNodeData} onChange={updateNodeData} />}
         {node.type === 'agent' && <AgentProperties id={node.id} data={node.data as unknown as AgentNodeData} onChange={updateNodeData} />}
         {node.type === 'comfy' && <ComfyProperties id={node.id} data={node.data as unknown as ComfyNodeData} onChange={updateNodeData} />}
+        {node.type === 'material' && <MaterialProperties id={node.id} data={node.data} onChange={updateNodeData} />}
         {node.type === 'tripo' && <TripoProperties id={node.id} data={node.data} onChange={updateNodeData} />}
-        {!['agent', 'comfy', 'tripo', 'prompt', 'image', 'workflow', 'generate', 'model', 'viewer', 'inpaint', 'colorpick', 'overlay', 'grade', 'paint', 'group', 'template', 'gridjoin', 'gridsplit', 'netbox', 'reference', 'note'].includes(node.type ?? '') && (
+        {!['agent', 'comfy', 'tripo', 'material', 'prompt', 'image', 'workflow', 'generate', 'model', 'viewer', 'inpaint', 'colorpick', 'overlay', 'grade', 'paint', 'group', 'template', 'gridjoin', 'gridsplit', 'netbox', 'reference', 'note'].includes(node.type ?? '') && (
           <div className="prop-section">
             <label className="prop-section-label">Type</label>
             <div className="prop-value">{node.type}</div>

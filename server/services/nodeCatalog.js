@@ -14,6 +14,7 @@
 const { listTemplates, getTemplate } = require('./templateService');
 const generic = require('./genericNodes');
 const tripo = require('./providers/tripo');
+const { getMaterials, SIZES: MATERIAL_SIZES, SOCKETS: MATERIAL_SOCKETS } = require('./materials');
 
 // Same pattern as web/src/promptResolve.ts TAG_RE.
 const TAG_RE = /<([a-zA-Z_][a-zA-Z0-9_]*)>/g;
@@ -238,6 +239,22 @@ const DECLARATIONS = [
     ],
   },
   {
+    type: 'material',
+    label: 'Material (procedural)',
+    category: 'Generate',
+    help:
+      'A tiling PBR material made by code: no ComfyUI, GPU or credits. Pick `material` and tune it with `values` ({ slider: number }; each material has its own sliders, listed under "materials" in this catalog; patches merge, null resets a slider). Outputs base color, normal (OpenGL), 16-bit height, ORM (R = AO, G = roughness, B = metallic) and a lit preview. Displacement amount is in the output provenance.',
+    inputs: [],
+    outputs: MATERIAL_SOCKETS.map((handle) => ({ handle, provides: ['image'] })),
+    settings: [
+      label,
+      { name: 'material', type: 'string', default: '', help: 'Material id (see "materials" in this catalog). Changing it resets values.' },
+      { name: 'values', type: 'json', default: {}, help: 'Slider name → number. Missing sliders use their defaults.' },
+      { name: 'seed', type: 'integer', min: 0, max: 2147483000, default: 0, help: 'Layout variation. 0 = the look the material was approved with.' },
+      { name: 'size', type: 'enum', options: MATERIAL_SIZES, default: '2048', help: 'Texture size in pixels. 4096 can take a couple of minutes.' },
+    ],
+  },
+  {
     type: 'viewer',
     label: '3D Viewer',
     category: '3D',
@@ -385,6 +402,7 @@ class CatalogError extends Error {
 }
 
 function createNodeCatalog(rootDir) {
+  const materials = getMaterials(rootDir);
   function getDecl(type) {
     const decl = BY_TYPE.get(type);
     if (!decl) {
@@ -477,6 +495,11 @@ function createNodeCatalog(rootDir) {
       // Fixed seeds by default, so re-running the recipe asks Tripo for the same model.
       if (data.model_seed === undefined) out.model_seed = Math.floor(Math.random() * 999999);
       if (data.texture_seed === undefined) out.texture_seed = Math.floor(Math.random() * 999999);
+    }
+
+    if (type === 'material') {
+      out.material ||= materials.manifest().find((m) => !m.error)?.id || '';
+      out.values = materials.checkValues(out.material, out.values);
     }
 
     if (type === 'workflow') {
@@ -573,6 +596,7 @@ function createNodeCatalog(rootDir) {
   function getCatalog() {
     return {
       nodeTypes: DECLARATIONS,
+      materials: materials.manifest(),
       portTypes: ['prompt', 'image', 'workflow', 'model'],
       socketTypes: generic.SOCKET_TYPES,
       notes: [
@@ -584,7 +608,18 @@ function createNodeCatalog(rootDir) {
     };
   }
 
-  return { getCatalog, getDecl, buildNodeData, validatePatch, inputsFor, outputsFor, checkConnection };
+  /** Material node edits: values merge (null resets a slider); a new material starts from its defaults. */
+  function patchMaterial(data, patch) {
+    const material = patch.material ?? data.material;
+    const values = material === data.material ? { ...(data.values || {}) } : {};
+    for (const [k, v] of Object.entries(patch.values || {})) {
+      if (v === null) delete values[k];
+      else values[k] = v;
+    }
+    return { ...patch, material, values: materials.checkValues(material, values) };
+  }
+
+  return { patchMaterial, getCatalog, getDecl, buildNodeData, validatePatch, inputsFor, outputsFor, checkConnection };
 }
 
 module.exports = { createNodeCatalog, CatalogError };
