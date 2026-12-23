@@ -135,6 +135,32 @@ def wood(T, id, c, spacing=.008, knots=.5, arch=1.):
     i = np.floor(p).astype(int); f = p - i; line = ss(.35, .90, f) * (1 - ss(.92, 1., f)); fade = 1 - ss(.22, .5, np.maximum(*g))
     return (line * (.35 + .65 * t[i % 4096]) * fade).astype(np.float32), knot.astype(np.float32), bend.astype(np.float32), t[(i + 77) % 4096].astype(np.float32)
 
+@njit(parallel=True, fastmath=True, cache=True)
+def _knit(X, Y, nw, nc, width, lean, var):
+    n = X.shape[0]; h = np.zeros((n, n), np.float32); s_ = h.copy(); t_ = h.copy(); a_ = h.copy(); b_ = h.copy()
+    for j in prange(n):
+        for i in range(n):
+            x = X[j, i]; y = Y[j, i]; best = -1.; w0 = math.floor(x); c0 = math.floor(y)
+            for c in range(c0 - 1, c0 + 2):
+                for side in (-1., 1.):                                   # each stitch is a V: two legs leaning out from its foot
+                    k = var[int(c) % nc, int(w0) % nw]; r = width * (.90 + .2 * k)
+                    ax = w0 + .5 + side * .245; dx = x - ax; dy = y - (c + .5 + .10 * (k - .5))
+                    cx = dx * side; al = -dy + 0.; ang = lean * side      # al: + towards the top of the stitch
+                    px = dx - side * lean * al; q = math.sqrt(1 + lean * lean); t = px / q / r; s = al * q / .98
+                    if abs(t) >= 1 or abs(s) >= 1: continue
+                    z = math.sqrt(1 - t * t) * (1 - s ** 4) ** .5 * .62 + .38 * (.5 - .5 * s)   # foot lies on top, head tucks under the next stitch
+                    if z > best: best = z; h[j, i] = z; s_[j, i] = s; t_[j, i] = t * side; a_[j, i] = c; b_[j, i] = w0 + .25 + .25 * (side + 1)
+    return h, s_, t_, a_, b_
+@memo
+def knit(T, id, wales=64, courses=64, width=.27, lean=.26, wobble=.12):
+    """Plain (jersey) knit, stitches up V. Returns (height 0..1, 0 = hole; along -1..1; across -1..1; cu, cv = centre of the stitch leg, 0..1:
+    sample any field there and every leg gets one yarn colour)."""
+    wales, courses = int(round(wales)), int(round(courses)); W = lambda k, lo, hi: T.noise(id + k, lo, hi, .6) * wobble
+    X = T.u * wales + .5 + W(1, 3, 40) + .5 * W(2, wales / 2, wales * 2); Y = T.v * courses + .5 + W(3, 3, 40) + .5 * W(4, wales / 2, wales * 2)
+    h, s, t, c, w = _knit(X.astype(np.float32), Y.astype(np.float32), wales, courses, width, lean, T.rng(id).random((courses, wales)).astype(np.float32))
+    w = w - .5; c = c - .5                                              # back to tile space (stitches are shifted so none is cut by the tile edge)
+    return h, s, t, (w / wales % 1).astype(np.float32), ((c + .5) / courses % 1).astype(np.float32)
+
 # ---- scattering ----
 LEAF, TWIG, CHIP, ROCK = 0, 1, 2, 3
 @njit(fastmath=True, cache=True)

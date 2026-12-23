@@ -188,6 +188,12 @@ Outputs `basecolor`, `normal` (OpenGL), `height` (16-bit), `orm` (AO/roughness/m
 Displacement (× tile width) is in each output's provenance. Every material's sliders are in the
 catalog under `materials`. `POST /api/materials/preview {material, values, seed, view, quality}`
 returns a quick JPEG (`view`: lit, color, normal, height, roughness).
+`POST /api/materials/maps {material, values, seed, size}` returns the four maps as base64 JPEGs plus
+`displacement` and `shading`, for the 3D view.
+
+**3D view.** "View in 3D" (or double-click the preview) opens `Material3DModal.tsx`; the scene is
+`web/src/vendor/materialScene.ts` (three.js: draped cloth, sphere, flat ground). A recipe's `SHADING`
+says how to shade it: `kind="fabric"` turns on sheen and weakens the reflection.
 
 **How it works.** `server/services/materials.js` keeps one Python process (`materials/worker.py`)
 running and stops it after 15 idle minutes. The library caches by content, so a slider only redoes

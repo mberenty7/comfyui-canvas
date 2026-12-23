@@ -20,13 +20,14 @@ def seams(o):
         x = o[k].reshape(*o[k].shape[:2], -1); d = [abs(np.roll(x, -1, a) - x).mean((1 - a, 2)) for a in (0, 1)]
         r[k] = [round(float((q[:-1] < q[-1]).mean()), 2) for q in d]          # percentile of the wrap edge; 1.0 = suspicious
     return r
+def shading(m): return dict(dict(kind="standard", shape="sphere", repeat=2), **getattr(m, "SHADING", {}))
 def save(o, d, name, m, seed, over):
     os.makedirs(d, exist_ok=True); p = f"{d}/{name}_"
     im8(o["color"]).save(p + "basecolor.png"); im8(o["normal"] * .5 + .5).save(p + "normal_gl.png"); Image.fromarray((o["height"] * 65535 + .5).astype(np.uint16)).save(p + "height16.png")
     im8(np.stack([o["ao"], o["rough"], o["metal"]], -1)).save(p + "orm.png")
     for k, x in o["masks"].items(): im8(x).save(f"{p}{k}_mask.png")
     json.dump(dict(name=name, library=__version__, seed=seed, displacement=round(o["relief"], 5), values=vars(params(m, over)),
-        sliders={k: dict(label=v[0], default=v[1], min=v[2], max=v[3]) for k, v in m.PARAMS.items()}, seams=seams(o)), open(p + "material.json", "w"), indent=1)
+        sliders={k: dict(label=v[0], default=v[1], min=v[2], max=v[3]) for k, v in m.PARAMS.items()}, seams=seams(o), shading=shading(m)), open(p + "material.json", "w"), indent=1)
 
 @njit(parallel=True, fastmath=True, cache=True)
 def _render(h, c, n, r, a, mt, w, H, zoom, pitch, yaw, lx, ly, lz):

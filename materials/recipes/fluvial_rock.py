@@ -1,6 +1,7 @@
 from matlib import *
 LABEL = "Eroded rock"
 VIEW = dict(pitch=54, zoom=1.)
+SHADING = dict(shape="flat")
 #          label               default  min  max
 PARAMS = dict(
     water   =("Water coverage",     .15, 0, .40),

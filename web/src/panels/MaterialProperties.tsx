@@ -1,13 +1,13 @@
 import { useCanvasStore } from '../store';
 import { runOnServer, useDoc } from '../sync';
 import { useNodeOutputs } from '../tripo';
-import { MATERIAL_OUTPUTS, loadMaterials, useMaterialList, useMaterials, type MaterialNodeData, type MaterialSlider } from '../material';
+import { MATERIAL_OUTPUTS, loadMaterials, setMaterialValue, useMaterialList, useMaterials, type MaterialNodeData, type MaterialSlider } from '../material';
 
 type Change = (id: string, patch: Record<string, unknown>) => void;
 
 const VIEW_LABEL: Record<string, string> = { lit: 'Lit', color: 'Color', normal: 'Normal', height: 'Height', roughness: 'Rough' };
 
-function Slider({ s, value, onSet }: { s: MaterialSlider; value: number | undefined; onSet: (v: number | undefined) => void }) {
+export function Slider({ s, value, onSet }: { s: MaterialSlider; value: number | undefined; onSet: (v: number | undefined) => void }) {
   const v = value ?? s.default;
   const changed = value !== undefined && value !== s.default;
   return (
@@ -42,12 +42,7 @@ export function MaterialProperties({ id, data, onChange }: { id: string; data: R
   const def = list?.materials.find((m) => m.id === d.material);
   const values = d.values ?? {};
 
-  const setValue = (name: string, v: number | undefined) => {
-    // Read the newest values: a fast drag can fire again before React re-renders.
-    const now = ((useCanvasStore.getState().nodes.find((n) => n.id === id)?.data.values as Record<string, number>) ?? {});
-    const { [name]: _old, ...rest } = now;
-    onChange(id, { values: v === undefined ? rest : { ...rest, [name]: v } });
-  };
+  const setValue = (name: string, v: number | undefined) => setMaterialValue(id, name, v, onChange);
 
   // The latest set of maps, and whether the settings moved on since.
   const latestRun = outputs[0]?.provenance.runId;
@@ -94,6 +89,9 @@ export function MaterialProperties({ id, data, onChange }: { id: string; data: R
             </button>
           ))}
         </div>
+        <button className="prop-btn mt-open3d" disabled={!list?.ready || !def} onClick={() => useMaterials.setState({ open3D: id })}>
+          View in 3D
+        </button>
         {live?.error && <div className="tp-warn">{live.error}</div>}
         {view !== 'lit' && <div className="gp-hint">Shown tiled 2×2, so repeats are easy to spot.</div>}
       </div>

@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "ae061cdd92d7",
+   "build": "b4627c8e808d",
    "label": "Aged brick",
    "sliders": [
     {
@@ -77,11 +77,16 @@
      "max": 0.04,
      "step": 0.0001
     }
-   ]
+   ],
+   "shading": {
+    "kind": "standard",
+    "shape": "sphere",
+    "repeat": 2
+   }
   },
   {
    "id": "fluvial_rock",
-   "build": "2c8b1a14c415",
+   "build": "79a7ac890af9",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -148,11 +153,16 @@
      "max": 1.4,
      "step": 0.01
     }
-   ]
+   ],
+   "shading": {
+    "kind": "standard",
+    "shape": "flat",
+    "repeat": 2
+   }
   },
   {
    "id": "forest_floor",
-   "build": "374cc27f41be",
+   "build": "58cd790cd47d",
    "label": "Forest floor",
    "sliders": [
     {
@@ -235,11 +245,16 @@
      "max": 1.6,
      "step": 0.01
     }
-   ]
+   ],
+   "shading": {
+    "kind": "standard",
+    "shape": "flat",
+    "repeat": 2
+   }
   },
   {
    "id": "gravel_trail",
-   "build": "43d3e23131f2",
+   "build": "a0f55d1ef8a0",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -322,11 +337,120 @@
      "max": 1.5,
      "step": 0.01
     }
-   ]
+   ],
+   "shading": {
+    "kind": "standard",
+    "shape": "flat",
+    "repeat": 2
+   }
+  },
+  {
+   "id": "heather_knit",
+   "build": "b615be5568d4",
+   "label": "Heathered fleece knit",
+   "sliders": [
+    {
+     "name": "stitches",
+     "label": "Stitches per tile",
+     "default": 72,
+     "min": 32,
+     "max": 120,
+     "step": 0.5
+    },
+    {
+     "name": "yarn",
+     "label": "Yarn thickness",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "uneven",
+     "label": "Uneven stitches",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "heather",
+     "label": "Heather contrast",
+     "default": 0.45,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "streaks",
+     "label": "Streak length",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "dark",
+     "label": "Dark yarn",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "fuzz",
+     "label": "Fuzz",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "hue",
+     "label": "Color shift",
+     "default": 0,
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01
+    },
+    {
+     "name": "sat",
+     "label": "Color strength",
+     "default": 1,
+     "min": 0,
+     "max": 1.5,
+     "step": 0.01
+    },
+    {
+     "name": "light",
+     "label": "Lightness",
+     "default": 1,
+     "min": 0.5,
+     "max": 1.6,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.005,
+     "min": 0.001,
+     "max": 0.012,
+     "step": 0.0001
+    }
+   ],
+   "shading": {
+    "kind": "fabric",
+    "shape": "cloth",
+    "repeat": 4,
+    "sheen": 0.85,
+    "sheen_roughness": 0.4,
+    "sheen_tint": 0.7,
+    "specular": 0.25
+   }
   },
   {
    "id": "painted_planks",
-   "build": "f6d15c315f7d",
+   "build": "4ae53a7d5c8e",
    "label": "Washed-out painted planks",
    "sliders": [
     {
@@ -425,7 +549,12 @@
      "max": 0.03,
      "step": 0.0001
     }
-   ]
+   ],
+   "shading": {
+    "kind": "standard",
+    "shape": "flat",
+    "repeat": 2
+   }
   }
  ]
 }

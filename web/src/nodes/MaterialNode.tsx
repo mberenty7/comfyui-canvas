@@ -46,7 +46,7 @@ export function MaterialNode({ id, data, selected }: NodeProps) {
         <span className="gn-kind" style={{ color: ACCENT }}>Material</span>
         <span className="gn-title">{d.label || def?.label || d.material || '…'}</span>
       </div>
-      <div className="mt-face">
+      <div className="mt-face" title="Double-click to view in 3D" onDoubleClick={() => list?.ready && def && useMaterials.setState({ open3D: id })}>
         {src ? <img src={src} alt="Material preview" draggable={false} /> : <div className="mt-empty">{problem ? 'No preview' : 'Preparing preview…'}</div>}
         {live?.busy && src && <span className="mt-busy">updating…</span>}
       </div>

@@ -15,6 +15,8 @@ LAYOUT   stones(T,id,nu,nv,jitter,round) irregular cells | bricks(T,id,courses(e
 SHAPE    erode(S,h,relief,drops=450000) -> h, silt | flutes(S,h,id) -> h, slope, grooves   (steep walls only)
 DETAIL   chips(T,id,warp_id,size) -2..2, use x.02-.06 | cracks(T,id,cells,width,where=) | pits(T,id,scale,cover) | grit(T,id,scale) -> h, Cells | grain(T,id,u,v,stretch)
          wood(T,id,cells,spacing,knots,arch) -> line (ring edges), knot, bend, tone. Add bend to u when sampling fibres so they flow round knots.
+FABRIC   knit(T,id,wales,courses,width,lean,wobble) -> h (0 = hole), along, across, cu, cv. sample(noise, cu, cv) colours whole stitches; noise stretch (k,1) runs along the yarn.
+         Set SHADING = dict(kind="fabric", sheen, sheen_roughness, sheen_tint 0 white..1 cloth colour, specular, shape="cloth", repeat). Other materials: SHADING = dict(shape="flat"|"sphere").
 WEAR     flakes(T,id,cover,size) -> mask, depth | scratches(T,id,count,width,angle,length) | runs(src,length,gain) drips down | moss(T,id,h,amount,low) -> mask, tuft ; moss_color(T,id,tuft)
 SCATTER  s = Scatter(T, id); s.add(name, LEAF|TWIG|CHIP|ROCK, density 0..1, most, (len lo,hi), (width/length lo,hi), bend, curl, lift, shape, layer=(0 bottom..1 top), angle=(deg, spread), sink=burial depth, where=0..1 field: chance a piece stays); s.drop(ground)
          -> s.h s.hit s.x s.y (-1..1 on the piece) s.rand(k,lo,hi) s.group(name). Pieces settle on the pile. Ground and s.h are in TILE WIDTHS, not 0..1: end with (h-lo)/(hi-lo) and relief hi-lo.
@@ -29,6 +31,7 @@ Lessons
 - Big one-off features (large rust patch, one odd stone) give the repeat away.
 - After changing a mask, check whether it used the raw or blurred height; erosion magnifies small differences.
 - Wood: rings mostly straight and faint, fibres long and thin (stretch 40+), relief .013. Threshold leftover paint with fibres + rings in the mix so it breaks along the grain. Layouts: keep an element edge off u=0 or seams() raises a false alarm.
+- Fabric: stitches need 25+ px each at the output size; relief .005. Judge it on the cloth in the 3D view, not the flat preview.
 - Rocks: ROCK with curl .7-1 (tallness), shape 0 sharp .. 1 river-worn, sink .05-.15. Use 3-4 size groups; one large-scale field in where= makes drifts and bare patches. Small stones take the soil's colour.
 - Scatter edges: finish with s.soften(colour) and s.soften(height) or pieces show pixel stairs.
 - Scatter: many small dull pieces + few large bright ones. Keep piece colours close together (contrast comes from shadow), twigs nearly straight, tilt small.

@@ -1,6 +1,7 @@
 from matlib import *
 LABEL = "Gravel trail"
 VIEW = dict(pitch=54, zoom=1.15)
+SHADING = dict(shape="flat")
 PARAMS = dict(
     rocks   =("Rocks",          .55, 0, 1),
     size    =("Rock size",      1., .6, 1.5),

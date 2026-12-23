@@ -3,6 +3,7 @@
 One JSON request per line on stdin, one JSON reply per line on stdout:
   {"id", "op": "describe"}                                              -> {"materials": [...]}
   {"id", "op": "preview", "material", "values", "seed", "view", "width"} -> {"image": base64 jpeg}
+  {"id", "op": "maps", "material", "values", "seed", "size"}            -> {"maps": {color, normal, orm, height: base64 jpeg}, "displacement", "shading"}
   {"id", "op": "cook", "material", "values", "seed", "size", "dir"}      -> {"files": {socket: path}, "displacement", "seams"}
 Exits when stdin closes, so it never outlives the server.
 """
@@ -16,7 +17,7 @@ os.dup2(2, 1); sys.stdout = sys.stderr
 
 import numpy as np
 from PIL import Image
-from matlib.__main__ import cook, im8, load, render, save
+from matlib.__main__ import cook, im8, load, render, save, shading
 
 BASE_SEED = 7            # seed 0 on the node = the look each recipe was approved with
 PREVIEW_SIZE = 512
@@ -41,7 +42,7 @@ def describe():
         try:
             m = recipe(name)
             out.append(dict(id=name, label=getattr(m, "LABEL", name.replace("_", " ").capitalize()),
-                sliders=[dict(name=k, label=v[0], default=v[1], min=v[2], max=v[3], step=step(v[2], v[3])) for k, v in m.PARAMS.items()]))
+                sliders=[dict(name=k, label=v[0], default=v[1], min=v[2], max=v[3], step=step(v[2], v[3])) for k, v in m.PARAMS.items()], shading=shading(m)))
         except Exception as e: out.append(dict(id=name, label=name, sliders=[], error=str(e)))
     return dict(materials=out)
 
@@ -54,15 +55,22 @@ def preview(r):
     else: im = render(o, int(r.get("width", 480)), S=int(r.get("quality", 2)), **getattr(m, "VIEW", {}))
     b = io.BytesIO(); im.save(b, "JPEG", quality=90); return dict(image=base64.b64encode(b.getvalue()).decode())
 
+def maps(r):
+    """Every map as a JPEG, for the 3D view."""
+    m = recipe(r["material"]); o = cook(m, int(r.get("size", 1024)), int(r.get("seed", 0)) + BASE_SEED, r.get("values") or {})
+    def jpg(x): b = io.BytesIO(); im8(x).save(b, "JPEG", quality=92, subsampling=0); return base64.b64encode(b.getvalue()).decode()
+    return dict(maps=dict(color=jpg(o["color"]), normal=jpg(o["normal"] * .5 + .5), orm=jpg(np.stack([o["ao"], o["rough"], o["metal"]], -1)), height=jpg(o["height"])),
+        displacement=round(float(o["relief"]), 5), shading=shading(m))
+
 def cook_files(r):
     m = recipe(r["material"]); d = r["dir"]; seed = int(r.get("seed", 0)) + BASE_SEED; values = r.get("values") or {}
     o = cook(m, int(r.get("size", 1024)), seed, values); save(o, d, "m", m, seed, values)
     render(o, 1280, **getattr(m, "VIEW", {})).save(os.path.join(d, "m_preview.png"))
     info = json.load(open(os.path.join(d, "m_material.json")))
     files = {k: os.path.join(d, f"m_{f}.png") for k, f in dict(basecolor="basecolor", normal="normal_gl", height="height16", orm="orm", preview="preview").items()}
-    return dict(files=files, displacement=info["displacement"], seams=info["seams"], library=info["library"])
+    return dict(files=files, displacement=info["displacement"], seams=info["seams"], library=info["library"], shading=info["shading"])
 
-OPS = dict(describe=lambda r: describe(), preview=preview, cook=cook_files)
+OPS = dict(describe=lambda r: describe(), preview=preview, maps=maps, cook=cook_files)
 
 def main():
     for line in sys.stdin:

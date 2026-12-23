@@ -34,6 +34,9 @@ const [ab, bb] = [Buffer.from(await a.arrayBuffer()), Buffer.from(await b.arrayB
 check('previews are images and sliders change them', a.headers.get('content-type') === 'image/jpeg' && !ab.equals(bb));
 check('unknown material refused', (await preview({ material: '../worker' })).status === 400);
 
+const m3 = must(await call('POST', '/api/materials/maps', { material: 'heather_knit', size: 512 }));
+check('3D view gets four maps and cloth shading', ['color', 'normal', 'orm', 'height'].every((k) => Buffer.from(m3.maps[k], 'base64').readUInt16BE(0) === 0xffd8) && m3.displacement > 0 && m3.shading.kind === 'fabric', m3.shading);
+
 const project = must(await call('POST', '/api/projects', { name: 'material smoke test' }));
 try {
   const asset = must(await call('POST', `/api/projects/${project.id}/assets`, { name: 'brick', kind: 'texture' }));

@@ -29,6 +29,7 @@ import { SettingsModal } from './panels/SettingsModal';
 import { MaskEditor } from './panels/MaskEditor';
 import { PaintModal } from './panels/PaintModal';
 import { Viewer3DModal } from './panels/Viewer3DModal';
+import { Material3DModal } from './panels/Material3DModal';
 import { PromptLibrary } from './panels/PromptLibrary';
 import { Gallery } from './panels/Gallery';
 import { Breadcrumb } from './panels/Breadcrumb';
@@ -310,6 +311,7 @@ function Editor() {
       <MaskEditor />
       <PaintModal />
       <Viewer3DModal />
+      <Material3DModal />
       {dockOpen && <AssetDock />}
       {promptsOpen && <PromptLibrary />}
       {galleryOpen && <Gallery />}

@@ -32,5 +32,15 @@ module.exports = function createMaterialsRouter({ rootDir, configRef }) {
       fail(res, e);
     }
   });
+
+  /** { material, values?, seed?, size? 512|1024|2048 } → { maps: { color, normal, orm, height } (base64 JPEG), displacement, shading }, for the 3D view */
+  router.post('/api/materials/maps', async (req, res) => {
+    try {
+      const { material, values, seed, size } = req.body || {};
+      ok(res, await materials.maps({ material: String(material || ''), values: values || {}, seed: Math.max(0, parseInt(seed, 10) || 0), size: [512, 1024, 2048].includes(size) ? size : 1024 }));
+    } catch (e) {
+      fail(res, e);
+    }
+  });
   return router;
 };

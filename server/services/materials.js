@@ -182,6 +182,8 @@ function createMaterials(rootDir, configRef = () => ({})) {
     stop: () => stop('server stopping'),
     preview: ({ material, values, seed = 0, view = 'lit', quality = 2 }) =>
       request({ op: 'preview', material, values: resolveValues(material, values), seed, view, quality }).then((r) => Buffer.from(r.image, 'base64')),
+    maps: ({ material, values, seed = 0, size = 1024 }) =>
+      request({ op: 'maps', material, values: resolveValues(material, values), seed, size }).then(({ maps, displacement, shading }) => ({ maps, displacement, shading })),
     cook: ({ material, values, seed, size, dir: out }) => request({ op: 'cook', material, values, seed, size: Number(size), dir: out }),
   };
 }

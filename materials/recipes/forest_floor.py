@@ -1,6 +1,7 @@
 from matlib import *
 LABEL = "Forest floor"
 VIEW = dict(pitch=54, zoom=1.15)
+SHADING = dict(shape="flat")
 PARAMS = dict(
     leaves  =("Leaves",         .50, 0, 1),
     leafsize=("Leaf size",      1., .6, 1.6),

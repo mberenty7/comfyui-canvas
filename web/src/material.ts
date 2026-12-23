@@ -3,7 +3,8 @@
 // up here without touching the canvas code.
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { apiGet } from './api';
+import { apiGet, apiPost } from './api';
+import { useCanvasStore } from './store';
 
 export interface MaterialSlider {
   name: string;
@@ -17,7 +18,23 @@ export interface MaterialDef {
   id: string;
   label: string;
   sliders: MaterialSlider[];
+  shading?: MaterialShading;
   error?: string;
+}
+/** How a renderer should shade a material. "fabric" adds sheen: the soft edge glow of loose fibres. */
+export interface MaterialShading {
+  kind: 'standard' | 'fabric';
+  shape: 'cloth' | 'sphere' | 'flat';
+  repeat: number;
+  sheen?: number;
+  sheen_roughness?: number;
+  sheen_tint?: number;
+  specular?: number;
+}
+export interface MaterialMaps {
+  maps: { color: string; normal: string; orm: string; height: string }; // base64 JPEG
+  displacement: number;
+  shading: MaterialShading;
 }
 export interface MaterialList {
   ready: boolean;
@@ -55,9 +72,10 @@ interface MaterialState {
   list: MaterialList | null;
   listError: string | null;
   previews: Record<string, Preview>;
+  open3D: string | null; // the node shown in the 3D view
   views: Record<string, string>; // which map each node's preview shows (not saved in the graph)
 }
-export const useMaterials = create<MaterialState>(() => ({ list: null, listError: null, previews: {}, views: {} }));
+export const useMaterials = create<MaterialState>(() => ({ list: null, listError: null, previews: {}, open3D: null, views: {} }));
 
 let loading = false;
 export async function loadMaterials() {
@@ -80,6 +98,16 @@ export function useMaterialList(): MaterialList | null {
   }, []);
   return list;
 }
+
+/** Set one slider (undefined = back to its default). Reads the newest values: a fast drag can fire again before React re-renders. */
+export function setMaterialValue(id: string, name: string, v: number | undefined, update: (id: string, patch: Record<string, unknown>) => void) {
+  const now = (useCanvasStore.getState().nodes.find((n) => n.id === id)?.data.values as Record<string, number>) ?? {};
+  const { [name]: _old, ...rest } = now;
+  update(id, { values: v === undefined ? rest : { ...rest, [name]: v } });
+}
+
+/** All maps for the 3D view. */
+export const fetchMaps = (req: { material: string; values: Record<string, number>; seed: number; size: number }) => apiPost<MaterialMaps>('/api/materials/maps', req);
 
 // ── Live previews ─────────────────────────────
 // One request at a time per node. While a slider moves, only its newest position

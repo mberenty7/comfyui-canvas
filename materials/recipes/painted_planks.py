@@ -1,6 +1,7 @@
 from matlib import *
 LABEL = "Washed-out painted planks"
 VIEW = dict(pitch=54, zoom=1., yaw=63)
+SHADING = dict(shape="flat")
 PARAMS = dict(
     count   =("Planks",            4, 2, 8),
     gap     =("Gap width",         .0035, .001, .012),
