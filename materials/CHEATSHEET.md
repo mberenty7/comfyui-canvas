@@ -23,7 +23,7 @@ SCATTER  s = Scatter(T, id); s.add(name, LEAF|TWIG|CHIP|ROCK, density 0..1, most
          -> s.h s.hit s.x s.y (-1..1 on the piece) s.rand(k,lo,hi) s.group(name). Pieces settle on the pile. Ground and s.h are in TILE WIDTHS, not 0..1: end with (h-lo)/(hi-lo) and relief hi-lo.
          Raising density adds pieces without moving the others. Cost is mostly piece count: ~50k pieces = ~3 s per change.
 WATER    pool(T,h,coverage) -> h, wet, depth, above | water_color(T,depth,id) -> colour, rim
-COLOUR   ramp(field,"hex",(pos,"hex"),..) | s=Surface(colour,rough,metal); s.paint(colour|"hex", mask, rough=, metal=); s.shade(field)
+COLOUR   tint(colour, hue -.5...5, sat, val) for colour sliders | ramp(field,"hex",(pos,"hex"),..) | s=Surface(colour,rough,metal); s.paint(colour|"hex", mask, rough=, metal=); s.shade(field)
 
 Lessons
 - Colour must follow form (edges, recesses, deposits). Free-floating cloudy colour looks fake.
@@ -34,6 +34,7 @@ Lessons
 - Wood: rings mostly straight and faint, fibres long and thin (stretch 40+), relief .013. Threshold leftover paint with fibres + rings in the mix so it breaks along the grain. Layouts: keep an element edge off u=0 or seams() raises a false alarm.
 - Tiny cells (over ~30 per tile): pass stones(..., wobble=.0005) or the default warp shreds them.
 - Metal: SHADING kind="metal" (softbox studio). Contrast comes from roughness (polished .3, frosted .55), so judge it on the sphere, never the flat preview. Relief under .005.
+- Chipped paint: paint rough .1-.2 metal 0; chip = crisp rank, steel only where the blurred rank is deep, rust crumbs on the rim. Blur coat edges ~.0008 in height or they sparkle.
 - Worn finishes: a hard threshold looks like a stencil. Threshold the crisp rank for the ragged edge, and blur(rank) for a soft grey veil and paler outlying specks; then sprinkle dust and flecks over every layer, mostly in roughness.
 - Fabric: stitches need 25+ px each at the output size; relief .005. Judge it on the cloth in the 3D view, not the flat preview.
 - Rocks: ROCK with curl .7-1 (tallness), shape 0 sharp .. 1 river-worn, sink .05-.15. Use 3-4 size groups; one large-scale field in where= makes drifts and bare patches. Small stones take the soil's colour.

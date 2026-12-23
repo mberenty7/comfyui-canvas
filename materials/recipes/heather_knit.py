@@ -16,11 +16,6 @@ PARAMS = dict(
     light    =("Lightness",       1., .5, 1.6),
     relief   =("Height",          .005, .001, .012))
 
-def tint(c, hue, sat, val):
-    """Turn the hue (YIQ rotation), then scale colour strength and lightness."""
-    M = np.array([[.299, .587, .114], [.596, -.274, -.322], [.211, -.523, .312]]); q = c @ M.T; a = 2 * np.pi * hue; i = q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a); j = q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)
-    return np.clip(np.stack([q[..., 0], i * sat, j * sat], -1) @ np.linalg.inv(M).T * val, 0, 1).astype(np.float32)
-
 def build(T, p):
     n = T.noise; N = p.stitches
     h, s, t, cu, cv = knit(T, 1, N, N, .125 + .11 * p.yarn, .25, .02 + .16 * p.uneven); yarn = ss(0, .25, h)

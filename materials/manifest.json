@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "625242f6f61c",
+   "build": "8e3631a1e31c",
    "label": "Aged brick",
    "sliders": [
     {
@@ -85,8 +85,116 @@
    }
   },
   {
+   "id": "chipped_paint",
+   "build": "25421f8d2321",
+   "label": "Chipped painted metal",
+   "sliders": [
+    {
+     "name": "chips",
+     "label": "Chipped area",
+     "default": 0.13,
+     "min": 0,
+     "max": 0.7,
+     "step": 0.005
+    },
+    {
+     "name": "size",
+     "label": "Chip size",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "streaks",
+     "label": "Brushed edges",
+     "default": 0.25,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "flakes",
+     "label": "Small flakes",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "marks",
+     "label": "Scratches",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "rust",
+     "label": "Rust",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "gloss",
+     "label": "Paint gloss",
+     "default": 0.75,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "grime",
+     "label": "Stains",
+     "default": 0.35,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "hue",
+     "label": "Paint color shift",
+     "default": 0,
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01
+    },
+    {
+     "name": "sat",
+     "label": "Paint color strength",
+     "default": 1,
+     "min": 0,
+     "max": 1.3,
+     "step": 0.01
+    },
+    {
+     "name": "light",
+     "label": "Paint lightness",
+     "default": 1,
+     "min": 0.4,
+     "max": 1.6,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.003,
+     "min": 0.0005,
+     "max": 0.01,
+     "step": 0.0001
+    }
+   ],
+   "shading": {
+    "kind": "metal",
+    "shape": "sphere",
+    "repeat": 2
+   }
+  },
+  {
    "id": "fluvial_rock",
-   "build": "c46b1547f285",
+   "build": "850c3bac689e",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -162,7 +270,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "78647c2b14b1",
+   "build": "6fadb8111d92",
    "label": "Forest floor",
    "sliders": [
     {
@@ -254,7 +362,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "556be271de6a",
+   "build": "f16f4f6c7c0d",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -346,7 +454,7 @@
   },
   {
    "id": "gun_metal",
-   "build": "6792f13117a2",
+   "build": "8ffa5d19ddf1",
    "label": "Worn gun metal",
    "sliders": [
     {
@@ -454,7 +562,7 @@
   },
   {
    "id": "heather_knit",
-   "build": "e600e69442ec",
+   "build": "584be8eb449e",
    "label": "Heathered fleece knit",
    "sliders": [
     {
@@ -558,7 +666,7 @@
   },
   {
    "id": "painted_planks",
-   "build": "efcf080ce820",
+   "build": "04311aa0330c",
    "label": "Washed-out painted planks",
    "sliders": [
     {

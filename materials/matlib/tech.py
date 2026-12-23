@@ -69,6 +69,12 @@ def grain(T, id, u=0., v=0., stretch=22):
     """Fibres along V (wood, brushed metal). Pass per-element u/v offsets so pieces differ."""
     f = lambda i, lo, hi, b: sample(T.noise(i, lo, hi, b, (1, stretch)), T.u + u, T.v + v); return .5 * f(id, 60, 480, .15) + .5 * f(id + 1, 18, 200, .5)
 
+# ---- colour ----
+def tint(c, hue, sat, val):
+    """Turn the hue (YIQ rotation), then scale colour strength and lightness."""
+    M = np.array([[.299, .587, .114], [.596, -.274, -.322], [.211, -.523, .312]]); q = c @ M.T; a = 2 * np.pi * hue; i = q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a); j = q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)
+    return np.clip(np.stack([q[..., 0], i * sat, j * sat], -1) @ np.linalg.inv(M).T * val, 0, 1).astype(np.float32)
+
 # ---- weathering ----
 @memo
 def runs(src, length=.085, gain=3.2):
