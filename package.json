@@ -18,7 +18,8 @@
     "test:tripo": "node scripts/tripo-smoke.mjs",
     "setup:materials": "node scripts/setup-materials.mjs",
     "test:materials": "node scripts/materials-smoke.mjs",
-    "register:desktop": "node scripts/register-claude-desktop.mjs"
+    "register:desktop": "node scripts/register-claude-desktop.mjs",
+    "test:materials-worker": "node scripts/materials-worker-test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

@@ -1397,7 +1397,13 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     saveRecord(ctx.rec);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nodus-material-'));
     try {
-      const r = await materials.cook({ ...job, dir: tmp });
+      let r;
+      try {
+        r = await materials.cook({ ...job, dir: tmp }, { isCancelled: () => ctx.handle.cancelled });
+      } catch (e) {
+        if (ctx.handle.cancelled) throw new RunError('CANCELLED', 'cancelled');
+        throw e;
+      }
       if (ctx.handle.cancelled) throw new RunError('CANCELLED', 'cancelled');
       // Preview goes last: the asset's thumbnail is its newest image.
       const files = materials.SOCKETS.map((socket) => ({ buffer: fs.readFileSync(r.files[socket]), ext: '.png', socket, suffix: socket }));

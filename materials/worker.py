@@ -7,7 +7,7 @@ One JSON request per line on stdin, one JSON reply per line on stdout:
   {"id", "op": "cook", "material", "values", "seed", "size", "dir"}      -> {"files": {socket: path}, "displacement", "seams"}
 Exits when stdin closes, so it never outlives the server.
 """
-import base64, glob, io, json, os, sys, time, traceback
+import base64, glob, io, json, math, os, sys, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -72,6 +72,13 @@ def cook_files(r):
 
 OPS = dict(describe=lambda r: describe(), preview=preview, maps=maps, cook=cook_files)
 
+def finite(x):
+    """JSON has no NaN or Infinity (Python would write them anyway, and Node can't read that): send null."""
+    if isinstance(x, float): return x if math.isfinite(x) else None
+    if isinstance(x, dict): return {k: finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)): return [finite(v) for v in x]
+    return x
+
 def main():
     for line in sys.stdin:
         if not line.strip(): continue
@@ -81,6 +88,8 @@ def main():
             out = dict(id=r["id"], ok=True, ms=round((time.time() - t) * 1000), **out)
         except Exception as e:
             traceback.print_exc(); out = dict(id=r.get("id"), ok=False, error=f"{type(e).__name__}: {e}")
-        reply_to.write(json.dumps(out) + "\n"); reply_to.flush()
+        try: text = json.dumps(finite(out), allow_nan=False)
+        except Exception as e: text = json.dumps(dict(id=out.get("id"), ok=False, error=f"reply could not be encoded: {type(e).__name__}: {e}"))
+        reply_to.write(text + "\n"); reply_to.flush()
 
 if __name__ == "__main__": main()

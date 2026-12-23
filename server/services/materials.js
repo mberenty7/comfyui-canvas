@@ -30,16 +30,14 @@ class MaterialError extends Error {
 const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n'); // same hash whatever Git does to line endings
 const pyFiles = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.py')).sort() : []);
 
+// Each request gets a time limit, so a stuck worker can't hang a run forever.
+// Cooks scale with size; the first request in a fresh worker also compiles numba kernels.
+const COOK_MINUTES = { 512: 5, 1024: 10, 2048: 20, 4096: 45 };
+const TIMEOUT_MS = { describe: 10 * 60e3, preview: 3 * 60e3, maps: 5 * 60e3 };
+
 function createMaterials(rootDir, configRef = () => ({})) {
   const dir = path.join(rootDir, 'materials');
   const manifestFile = path.join(dir, 'manifest.json');
-  let child = null;
-  let childLib = null; // library version the running worker loaded
-  let buffer = '';
-  let nextId = 1;
-  let idle = null;
-  let lastError = '';
-  const waiting = new Map(); // id → { resolve, reject }
 
   const libHash = () => {
     const h = crypto.createHash('sha1');
@@ -57,62 +55,104 @@ function createMaterials(rootDir, configRef = () => ({})) {
     return fs.existsSync(venv) ? venv : null;
   }
 
-  function stop(reason) {
-    const c = child;
-    child = null;
-    clearTimeout(idle);
-    for (const w of waiting.values()) w.reject(new MaterialError('MATERIALS_WORKER', reason, 500));
-    waiting.clear();
-    if (c) c.kill();
-  }
+  /**
+   * One Python worker process answering requests in order. There are two: an
+   * interactive lane (lists, previews, 3D maps) and a batch lane (full-size
+   * cooks), so a minutes-long cook never freezes the live previews.
+   */
+  function makeLane(name, cacheMb) {
+    let child = null;
+    let childLib = null; // library version the running worker loaded
+    let buffer = '';
+    let nextId = 1;
+    let idle = null;
+    let lastError = '';
+    const waiting = new Map(); // id → { resolve, reject, timer }, in request order
 
-  function start() {
-    const exe = python();
-    if (!exe) throw new MaterialError('MATERIALS_NOT_SET_UP', SETUP_HELP, 503);
-    buffer = '';
-    lastError = '';
-    childLib = libHash();
-    const c = spawn(exe, ['-u', path.join(dir, 'worker.py')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' } });
-    child = c;
-    c.stdout.setEncoding('utf8');
-    c.stdout.on('data', (chunk) => {
-      buffer += chunk;
-      let nl;
-      while ((nl = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, nl);
-        buffer = buffer.slice(nl + 1);
-        let r;
-        try {
-          r = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        const w = waiting.get(r.id);
-        waiting.delete(r.id);
-        if (w) r.ok ? w.resolve(r) : w.reject(new MaterialError('MATERIAL_FAILED', r.error, 500));
-      }
-    });
-    c.stderr.setEncoding('utf8');
-    c.stderr.on('data', (t) => (lastError = (lastError + t).slice(-3000)));
-    c.stdin.on('error', () => {}); // reported by exit
-    c.on('error', (e) => child === c && stop(`Could not start Python (${exe}): ${e.message}. ${SETUP_HELP}`));
-    c.on('exit', (code) => child === c && stop(`The material worker stopped (exit ${code}). ${lastError.trim().split('\n').pop() || ''}`));
-  }
+    function settle(id, fn) {
+      const w = waiting.get(id);
+      if (!w) return;
+      waiting.delete(id);
+      clearTimeout(w.timer);
+      fn(w);
+    }
 
-  function request(msg) {
-    if (child && childLib !== libHash() && !waiting.size) stop('library changed'); // pick up edited library code
-    if (!child) start();
-    clearTimeout(idle);
-    return new Promise((resolve, reject) => {
-      const id = nextId++;
-      waiting.set(id, { resolve, reject });
-      child.stdin.write(`${JSON.stringify({ ...msg, id })}\n`);
-    }).finally(() => {
+    function stop(reason, code = 'MATERIALS_WORKER') {
+      const c = child;
+      child = null;
       clearTimeout(idle);
-      idle = setTimeout(() => !waiting.size && stop('idle'), IDLE_MS);
-      idle.unref();
-    });
+      for (const id of [...waiting.keys()]) settle(id, (w) => w.reject(new MaterialError(code, reason, 500)));
+      if (c) c.kill();
+    }
+
+    function start() {
+      const exe = python();
+      if (!exe) throw new MaterialError('MATERIALS_NOT_SET_UP', SETUP_HELP, 503);
+      buffer = '';
+      lastError = '';
+      childLib = libHash();
+      const c = spawn(exe, ['-u', path.join(dir, 'worker.py')], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: { ...process.env, PYTHONUTF8: '1', MATLIB_CACHE_MB: String(cacheMb) },
+      });
+      child = c;
+      c.stdout.setEncoding('utf8');
+      c.stdout.on('data', (chunk) => {
+        buffer += chunk;
+        let nl;
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 1);
+          if (!line.trim()) continue;
+          let r;
+          try {
+            r = JSON.parse(line);
+          } catch (e) {
+            // The worker answers strictly in order, so an unreadable reply belongs to the
+            // oldest request: fail that one clearly rather than leave it waiting forever.
+            const oldest = waiting.keys().next().value;
+            if (oldest !== undefined) settle(oldest, (w) => w.reject(new MaterialError('MATERIAL_FAILED', `The material worker sent a reply that could not be read (${e.message}).`, 500)));
+            continue;
+          }
+          settle(r.id, (w) => (r.ok ? w.resolve(r) : w.reject(new MaterialError('MATERIAL_FAILED', r.error, 500))));
+        }
+      });
+      c.stderr.setEncoding('utf8');
+      c.stderr.on('data', (t) => (lastError = (lastError + t).slice(-3000)));
+      c.stdin.on('error', () => {}); // reported by exit
+      c.on('error', (e) => child === c && stop(`Could not start Python (${exe}): ${e.message}. ${SETUP_HELP}`));
+      c.on('exit', (code) => child === c && stop(`The material worker stopped (exit ${code}). ${lastError.trim().split('\n').pop() || ''}`));
+    }
+
+    function request(msg, timeoutMs) {
+      timeoutMs = Math.min(timeoutMs, Number(process.env.MATERIALS_TIMEOUT_MS) || Infinity); // tests shorten it
+      if (child && childLib !== libHash() && !waiting.size) stop('library changed'); // pick up edited library code
+      if (!child) start();
+      clearTimeout(idle);
+      return new Promise((resolve, reject) => {
+        const id = nextId++;
+        const timer = setTimeout(() => {
+          // A stuck worker can't be trusted with the next request either: restart it.
+          settle(id, (w) => w.reject(new MaterialError('MATERIAL_TIMEOUT', `The material worker took longer than ${Math.round(timeoutMs / 60e3)} min on "${msg.op}" for "${msg.material || ''}". It was restarted; try again, or use a smaller size.`, 504)));
+          stop('restarted after a timeout', 'MATERIAL_TIMEOUT');
+        }, timeoutMs);
+        timer.unref?.();
+        waiting.set(id, { resolve, reject, timer });
+        child.stdin.write(`${JSON.stringify({ ...msg, id })}\n`);
+      }).finally(() => {
+        clearTimeout(idle);
+        idle = setTimeout(() => !waiting.size && stop('idle'), IDLE_MS);
+        idle.unref();
+      });
+    }
+
+    return { request, stop, name };
   }
+
+  const interactive = makeLane('interactive', 1000);
+  const batch = makeLane('batch', 600);
+  const request = (msg, timeoutMs = TIMEOUT_MS[msg.op] ?? 5 * 60e3) => interactive.request(msg, timeoutMs);
 
   function manifest() {
     try {
@@ -179,12 +219,21 @@ function createMaterials(rootDir, configRef = () => ({})) {
     checkValues,
     resolveValues,
     build: (id) => (find(id), buildOf(id)),
-    stop: () => stop('server stopping'),
+    stop: () => {
+      interactive.stop('server stopping');
+      batch.stop('server stopping');
+    },
     preview: ({ material, values, seed = 0, view = 'lit', quality = 2 }) =>
       request({ op: 'preview', material, values: resolveValues(material, values), seed, view, quality }).then((r) => Buffer.from(r.image, 'base64')),
     maps: ({ material, values, seed = 0, size = 1024 }) =>
       request({ op: 'maps', material, values: resolveValues(material, values), seed, size }).then(({ maps, displacement, shading }) => ({ maps, displacement, shading })),
-    cook: ({ material, values, seed, size, dir: out }) => request({ op: 'cook', material, values, seed, size: Number(size), dir: out }),
+    /** Full-size maps, on the batch lane. isCancelled() is polled; when it turns true the cook is stopped. */
+    cook: ({ material, values, seed, size, dir: out }, { isCancelled } = {}) => {
+      const job = batch.request({ op: 'cook', material, values, seed, size: Number(size), dir: out }, (COOK_MINUTES[Number(size)] ?? 20) * 60e3);
+      if (!isCancelled) return job;
+      const poll = setInterval(() => isCancelled() && batch.stop('cancelled', 'CANCELLED'), 500);
+      return job.finally(() => clearInterval(poll));
+    },
   };
 }
 

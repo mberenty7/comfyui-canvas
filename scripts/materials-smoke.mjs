@@ -66,6 +66,27 @@ try {
   check('same settings reuse the result', r2.nodes[id].status === 'cached', r2.nodes);
   must(await patch({ material: 'fluvial_rock' }));
   check('changing material resets sliders', JSON.stringify((await node()).data.values) === '{}');
+
+  // Big cooks run in their own worker: previews stay quick meanwhile, and Cancel stops them.
+  must(await patch({ size: '4096', seed: 4242 }));
+  const big = must(await call('POST', `${G}/run`, { wait: false }));
+  await new Promise((r) => setTimeout(r, 1500));
+  const t0 = Date.now();
+  const during = await preview({ material: 'aged_brick', values: { moss: 0.3 }, quality: 1 });
+  const previewMs = Date.now() - t0;
+  const stillCooking = must(await call('GET', `${A}/runs/${big.id}`)).status === 'running';
+  check(`preview answers while a 4096 px cook runs (${(previewMs / 1000).toFixed(1)}s)`, during.ok && stillCooking && previewMs < 20000, { previewMs, stillCooking });
+  const t1 = Date.now();
+  must(await call('POST', `${A}/runs/${big.id}/cancel`));
+  let rec;
+  for (let i = 0; i < 40; i++) {
+    rec = must(await call('GET', `${A}/runs/${big.id}`));
+    if (rec.status !== 'running') break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  check(`Cancel stops the cook (${((Date.now() - t1) / 1000).toFixed(1)}s)`, rec.status === 'cancelled' && Date.now() - t1 < 10000, rec.status);
+  must(await patch({ size: '512', seed: 0 }));
+
 } finally {
   await call('DELETE', `/api/projects/${project.id}`);
 }
