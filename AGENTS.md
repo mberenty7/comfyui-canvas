@@ -197,9 +197,13 @@ returns a quick JPEG (`view`: lit, color, normal, height, roughness).
 says how to shade it: `kind="fabric"` turns on sheen and weakens the reflection;
 `kind="metal"` lights it with a softbox studio.
 
-**How it works.** `server/services/materials.js` keeps one Python process (`materials/worker.py`)
-running and stops it after 15 idle minutes. The library caches by content, so a slider only redoes
-what depends on it. Cache keys include a hash of the recipe and library.
+**How it works.** `server/services/materials.js` keeps two Python processes (`materials/worker.py`):
+one for lists, previews and 3D maps, one for full-size cooks, so a long cook never freezes the
+previews. Each stops after 15 idle minutes. Every request has a time limit (cooks scale with size;
+`MATERIALS_TIMEOUT_MS` shortens it for tests); a stuck worker is restarted, and cancelling a run
+stops its cook. The library caches by content, so a slider only redoes what depends on it. Cache
+keys include a hash of the recipe and library. `npm run test:materials-worker` checks the failure
+handling (unreadable reply, hang, crash, cancel) with a fake worker, no Python needed.
 
 **Adding a material.** Read `materials/CHEATSHEET.md` (not the library source), then write one file
 in `materials/recipes/`: `LABEL`, `VIEW`, `PARAMS` (the sliders) and `build(T, p)`. It appears in the
