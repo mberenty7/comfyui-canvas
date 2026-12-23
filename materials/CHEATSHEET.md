@@ -34,6 +34,7 @@ Lessons
 - Wood: rings mostly straight and faint, fibres long and thin (stretch 40+), relief .013. Threshold leftover paint with fibres + rings in the mix so it breaks along the grain. Layouts: keep an element edge off u=0 or seams() raises a false alarm.
 - Tiny cells (over ~30 per tile): pass stones(..., wobble=.0005) or the default warp shreds them.
 - Metal: SHADING kind="metal" (softbox studio). Contrast comes from roughness (polished .3, frosted .55), so judge it on the sphere, never the flat preview. Relief under .005.
+- Worn finishes: a hard threshold looks like a stencil. Threshold the crisp rank for the ragged edge, and blur(rank) for a soft grey veil and paler outlying specks; then sprinkle dust and flecks over every layer, mostly in roughness.
 - Fabric: stitches need 25+ px each at the output size; relief .005. Judge it on the cloth in the 3D view, not the flat preview.
 - Rocks: ROCK with curl .7-1 (tallness), shape 0 sharp .. 1 river-worn, sink .05-.15. Use 3-4 size groups; one large-scale field in where= makes drifts and bare patches. Small stones take the soil's colour.
 - Scatter edges: finish with s.soften(colour) and s.soften(height) or pieces show pixel stairs.
