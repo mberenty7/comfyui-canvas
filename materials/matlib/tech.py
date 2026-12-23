@@ -35,6 +35,22 @@ def stones(T, id=1, nu=7, nv=8, jitter=.62, round=170, wobble=.006):
     f = max(nu, nv); u, v = T.u + wobble * T.noise(id + 1, f * .6, f * 5, 1.2), T.v + wobble * T.noise(id + 2, f * .6, f * 5, 1.2)
     return Cells(T, id, *_vor(T, id, P, 7 if round else 5, round, u, v), len(P))
 
+def overlap(T, id=1, courses=4, per_row=7, gap=.003, stagger=.5, tail=0., uneven=.10, ragged=.0015):
+    """Rows of pieces lapped like roof tiles, slates, scales or feathers. Down the tile (+V) is down the slope; each row lies on the one below it.
+    courses: even. tail: 0 square .. 1 round lower ends (then rows need gap ~0 and stagger .5). Returns Cells plus:
+    .x -1..1 across the piece, .y 0 where it emerges .. 1 at its lower end, .lift 0..1 height of the lapped surface (one step per row),
+    .tail distance to the lower end, .side distance to the long sides, .below distance down from the end of the piece above (for its shadow)."""
+    courses, per_row = max(2, 2 * int(round(courses / 2))), int(round(per_row)); N = courses * per_row; r = T.rng(id); slip = r.uniform(-1, 1, N) * uneven * .5; wide = r.uniform(.4, 1.6, N)
+    w = ragged * courses * (T.noise(id + 1, 20, 160, .6) + .8 * T.noise(id + 2, 3, 20, 1.)); V = T.v * courses + .35; k0 = np.floor(V).astype(int); hit = np.zeros(V.shape, bool)
+    idx = np.zeros(V.shape, int); X, Y, te, si = (np.zeros(V.shape, np.float32) for _ in range(4)); below = np.full(V.shape, 9., np.float32)
+    for c in (k0 - 1, k0, k0 + 1, k0 + 2):                                 # the row further up the slope wins
+        k = c % courses; q = T.u * per_row + stagger * (k % 2); i = np.floor(q).astype(int); x = 2 * (q - i) - 1; j = k * per_row + i % per_row
+        y = V - c; end = 1 + slip[j] + w - .62 * tail * (1 - np.sqrt(np.clip(1 - x * x, 0, 1))) + .31 * tail; side = (1 - abs(x)) / (2 * per_row) - gap / 2 * wide[j]
+        inside = (y <= end) & (side > 0) & ~hit; over = (y > end) & (side > 0) & ~hit; below = np.where(over, np.minimum(below, (y - end) / courses), below)
+        idx = np.where(inside, j, idx); X = np.where(inside, x, X); Y = np.where(inside, y, Y); te = np.where(inside, (end - y) / courses, te); si = np.where(inside, side, si); hit |= inside
+    o = Cells(T, id, idx, np.where(hit, np.minimum(te, si), -.001).astype(np.float32), (X / (2 * per_row)).astype(np.float32), ((Y - .5) / courses).astype(np.float32), N)
+    o.x, o.y, o.tail, o.side, o.below = (a.astype(np.float32) for a in (X, Y, te, si, below)); o.lift = np.where(hit, (o.y + 1) / 2, 0).astype(np.float32); return o
+
 # ---- shaping (simulation grid) ----
 @memo
 def erode(T, h, relief, drops=450_000):
@@ -87,6 +103,12 @@ def worn(T, id, streaky=.5, size=3., speckle=1.):
     big = .80 * T.noise(id, size * .6, size * 5, .8) + .62 * T.noise(id + 6, size * 3, size * 24, .4); w = ss(-.35, .35, T.noise(id + 1, size * 1.3, size * 5, .9, (.7, 1)) + 2.2 * (streaky - .5)) * (streaky > .01)
     tiny = T.noise(id + 3, 130, 620, .0); dots = .74 * T.noise(id + 2, 26, 190, .3) + .68 * tiny; lines = .85 * T.noise(id + 4, 90, 560, .1, (17, 1)) + .30 * T.noise(id + 2, 26, 170, .35) + .34 * tiny
     return rank(big + speckle * lerp(dots, lines, w)), w
+def spots(T, id, across=30, size=(.15, .45), where=1., ragged=.06):
+    """Round spots (lichen, pits, droplets, rust dots). across: grid of possible spots per tile; size: radius range in grid steps (keep under .5);
+    where: 0..1 field, chance that a spot exists. Returns (mask, q: 0 centre .. 1 rim, Cells for .rand)."""
+    c = stones(T, id, across, across, 1., None, .0005); d = np.hypot(c.du, c.dv) * across + ragged * T.noise(id + 3, across * 2, across * 14, .6)
+    R = size[0] + (size[1] - size[0]) * c.rand(1) ** 2; own = np.broadcast_to(where, d.shape); on = c.rand(2) < own
+    return (1 - ss(.82, 1., d / R)) * on, np.clip(d / R, 0, 2).astype(np.float32), c
 def flakes(T, id, cover=.2, size=64):
     """Hard-edged flaking (paint, plaster). Returns (mask, depth into the flaked area)."""
     w = .62 * T.noise(id, 1.6, 12, 1.) + .5 * T.noise(id + 1, 8, 90, .75) + .16 * T.noise(id + 2, 50, 450, .25); s = w - np.quantile(w, 1 - cover)

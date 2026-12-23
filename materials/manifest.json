@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "8e3631a1e31c",
+   "build": "f2371592962d",
    "label": "Aged brick",
    "sliders": [
     {
@@ -86,7 +86,7 @@
   },
   {
    "id": "chipped_paint",
-   "build": "25421f8d2321",
+   "build": "4e168a7ffa83",
    "label": "Chipped painted metal",
    "sliders": [
     {
@@ -194,7 +194,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "850c3bac689e",
+   "build": "400394dcd66a",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -270,7 +270,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "6fadb8111d92",
+   "build": "a1469abeb9a3",
    "label": "Forest floor",
    "sliders": [
     {
@@ -362,7 +362,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "f16f4f6c7c0d",
+   "build": "eab053a91c5f",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -454,7 +454,7 @@
   },
   {
    "id": "gun_metal",
-   "build": "8ffa5d19ddf1",
+   "build": "dc99334effee",
    "label": "Worn gun metal",
    "sliders": [
     {
@@ -562,7 +562,7 @@
   },
   {
    "id": "heather_knit",
-   "build": "584be8eb449e",
+   "build": "0ce5269dd301",
    "label": "Heathered fleece knit",
    "sliders": [
     {
@@ -666,7 +666,7 @@
   },
   {
    "id": "painted_planks",
-   "build": "04311aa0330c",
+   "build": "0d86d10090ee",
    "label": "Washed-out painted planks",
    "sliders": [
     {
@@ -764,6 +764,122 @@
      "min": 0.004,
      "max": 0.03,
      "step": 0.0001
+    }
+   ],
+   "shading": {
+    "kind": "standard",
+    "shape": "flat",
+    "repeat": 2
+   }
+  },
+  {
+   "id": "roof_tiles",
+   "build": "11988d238144",
+   "label": "Weathered roof tiles",
+   "sliders": [
+    {
+     "name": "courses",
+     "label": "Rows",
+     "default": 4,
+     "min": 2,
+     "max": 10,
+     "step": 0.05
+    },
+    {
+     "name": "across",
+     "label": "Tiles per row",
+     "default": 8,
+     "min": 3,
+     "max": 16,
+     "step": 0.1
+    },
+    {
+     "name": "tail",
+     "label": "Rounded ends",
+     "default": 0,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "uneven",
+     "label": "Uneven laying",
+     "default": 0.3,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "roll",
+     "label": "Rolled side",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "grooves",
+     "label": "Grooves",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "variety",
+     "label": "Color variety",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "grime",
+     "label": "Grime",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "lichen",
+     "label": "Dark lichen",
+     "default": 0.6,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "pale",
+     "label": "Pale lichen",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "moss",
+     "label": "Moss clumps",
+     "default": 0.25,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "hue",
+     "label": "Color shift",
+     "default": 0,
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.045,
+     "min": 0.01,
+     "max": 0.08,
+     "step": 0.0005
     }
    ],
    "shading": {
