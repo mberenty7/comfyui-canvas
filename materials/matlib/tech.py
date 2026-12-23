@@ -114,11 +114,11 @@ def bricks(T, id=1, courses=12, per_row=4, gap=.010, round=.004, wobble=.0012, b
     return Cells(T, id, (row % courses) * per_row + col % per_row, e.astype(np.float32), du, dv, courses * per_row)
 
 # ---- scattering ----
-LEAF, TWIG, CHIP = 0, 1, 2
+LEAF, TWIG, CHIP, ROCK = 0, 1, 2, 3
 @njit(fastmath=True, cache=True)
-def _scatter(ground, P, K, G, settle):
-    """P per piece: cx cy angle half_len half_wid bend curl lift shape rnd z0 tiltx tilty. settle: rest each piece on the pile; else draw."""
-    n = ground.shape[0]; h = ground.copy(); idx = np.full((n, n), -1, np.int32); X = np.zeros((n, n), np.float32); Y = np.zeros((n, n), np.float32)
+def _scatter(ground, P, K, tex, settle):
+    """P per piece: cx cy angle half_len half_wid bend curl lift shape rnd z0 tiltx tilty sink. tex: noise that roughens rocks. settle: rest each piece on the pile; else draw."""
+    n = ground.shape[0]; h = ground.copy(); idx = np.full((n, n), -1, np.int32); X = np.zeros((n, n), np.float32); Y = np.zeros((n, n), np.float32); F = np.zeros((9, 4))
     for i in range(P.shape[0]):
         cx, cy, a, L, W, bend, curl, lift, shape, rnd = P[i, :10]; ca = math.cos(a); sa = math.sin(a); kind = K[i]
         if settle:                                            # sample the pile under the piece, fit a plane, sit on its high spots
@@ -128,8 +128,15 @@ def _scatter(ground, P, K, G, settle):
                     x = j / 3.5; y = k / 1.8; v = bend * L * (x * x - .3) + y * W; u = x * L
                     z = bil(h, (cy + u * sa + v * ca) * n - .5, (cx + u * ca - v * sa) * n - .5)
                     m += z; top = max(top, z); sx += x * z; xx += x * x; sy += y * z; yy += y * y
-            m /= 21; P[i, 10] = m + lift * (top - m); t = .30 * W + .004; P[i, 11] = max(-t, min(t, sx / xx)); P[i, 12] = max(-t, min(t, sy / yy))   # nothing stands on end
-        z0, tx, ty = P[i, 10:13]; R = math.sqrt(L * L + W * W) * 1.25 + abs(bend) * L
+            m /= 21; P[i, 10] = m + lift * (top - m) - P[i, 13] * W; t = .30 * W + .004; P[i, 11] = max(-t, min(t, sx / xx)); P[i, 12] = max(-t, min(t, sy / yy))   # nothing stands on end
+        z0, tx, ty = P[i, 10:13]; Wd = max(W, .6 / n) if kind == TWIG else W      # hair-thin pieces stay at least a pixel wide
+        if kind == ROCK:                                      # a chunk cut by 7 side planes and 2 sloping top planes
+            for k in range(9):
+                q1 = math.sin(rnd * 913.7 + k * 78.233) * 43758.5453; q1 -= math.floor(q1); q2 = math.sin(rnd * 517.3 + k * 39.425) * 24634.6345; q2 -= math.floor(q2)
+                g = .7 + 2.6 * q2 * q2 if k < 7 else .05 + .5 * q2; t = 6.2832 * ((k + .8 * q1) / 7 if k < 7 else q1)
+                F[k, 0] = math.cos(t) * g; F[k, 1] = math.sin(t) * g; F[k, 2] = g * (.60 + .26 * q1) if k < 7 else .62 + .38 * q1
+            sharp = 26. - 19. * shape
+        R = math.sqrt(L * L + W * W) * 1.25 + abs(bend) * L
         j0 = int(math.floor((cy - R) * n)); i0 = int(math.floor((cx - R) * n)); q = int(2 * R * n) + 2
         for jj in range(j0, j0 + q):
             for ii in range(i0, i0 + q):
@@ -137,7 +144,7 @@ def _scatter(ground, P, K, G, settle):
                 if x < -1 or x > 1: continue
                 off = bend * L * (x * x - .3)
                 if kind == TWIG: off += min(W, .05 * L) * (.55 * math.sin(4 * x + rnd * 40) + .5 * abs(math.sin(3.1 * x + rnd * 90)))
-                y = (-dx * sa + dy * ca - off) / W
+                y = (-dx * sa + dy * ca - off) / Wd
                 if kind == LEAF:                              # shape: 0 = lance, 1 = broad; > 1 adds lobes
                     b = min(shape, 1.); w = (1 - x * x) ** (1.05 - .45 * b) * (1 - .28 * b * x)
                     w *= 1 + (.42 * math.sin(9 * x + rnd * 6) if shape > 1 else .018 * math.sin(41 * x + rnd * 9))
@@ -147,6 +154,12 @@ def _scatter(ground, P, K, G, settle):
                     w = (.72 - .28 * x) * (1 + .13 * math.sin(17 * x + rnd * 50))
                     if abs(y) > w: continue
                     z = W * math.sqrt(max(0., w * w - y * y)) * 1.15
+                elif kind == ROCK:                            # shape: 0 = sharp facets, 1 = river-worn
+                    e = tex[jj % n, ii % n]; u = x + .035 * e; v = y - .035 * e; acc = 0.
+                    for k in range(9): acc += math.exp(-sharp * (F[k, 2] - u * F[k, 0] - v * F[k, 1]))
+                    z = (1.1 - math.log(acc)) / sharp + .030 * e
+                    if z < 0: continue
+                    z *= W * curl
                 else:                                         # broken chip: slanted ends, flat with splintered ridges
                     w = (.80 + .20 * math.sin(3 * x + rnd * 30)) * (1 - .45 * shape * x * x) + .06 * math.sin(23 * x + rnd * 70)
                     if abs(y) > w or abs(x + .30 * (rnd - .5) * y + .06 * math.sin(9 * y + rnd * 60)) > .93: continue
@@ -159,18 +172,28 @@ class Scatter:
     """Loose pieces piled on a ground. add() groups, then drop(ground). Fields after drop: .h, .hit (any piece),
     .x/.y (-1..1 along/across the piece), .rand(k, lo, hi) per piece, .group(name) mask."""
     def __init__(s, T, id): s.T, s.key, s.rows, s.kinds, s.order, s.names, s.gid = T, id, [], [], [], [], []
-    def add(s, name, kind, density, most, length, aspect, bend=.1, curl=0., lift=.5, shape=(0, 1), layer=(0, 1), angle=None):
-        """density 0..1 of `most` pieces: raising it adds pieces without moving the others. aspect = width/length. layer 0 = bottom, 1 = top."""
+    def add(s, name, kind, density, most, length, aspect, bend=.1, curl=0., lift=.5, shape=(0, 1), layer=(0, 1), angle=None, sink=0., where=None):
+        """density 0..1 of `most` pieces: raising it adds pieces without moving the others. aspect = width/length. layer 0 = bottom, 1 = top.
+        sink: how deep pieces are buried (x half-width). where: 0..1 field, the chance a piece is kept there. ROCK: curl = tallness, about 1."""
         k = len(s.names); r = s.T.rng(s.key * 50 + k); U = lambda lo, hi: r.uniform(lo, hi, most); n = int(most * np.clip(density, 0, 1))
         L = length[0] * (length[1] / length[0]) ** (r.random(most) ** 1.5); a = U(0, 2 * np.pi) if angle is None else np.deg2rad(angle[0] + angle[1] * r.standard_normal(most))
-        P = np.stack([U(0, 1), U(0, 1), a, L / 2, L / 2 * U(*aspect), U(-bend, bend), curl * U(-.5, 1.), np.full(most, lift), U(*shape), U(0, 1)] + [np.zeros(most)] * 3, 1)
-        s.rows.append(P[:n]); s.order.append(U(*layer)[:n]); s.kinds.append(np.full(n, kind)); s.gid.append(np.full(n, k)); s.names.append(name); return s
+        P = np.stack([U(0, 1), U(0, 1), a, L / 2, L / 2 * U(*aspect), U(-bend, bend), curl * (U(.65, 1.3) if kind == ROCK else U(-.5, 1.)), np.full(most, lift), U(*shape), U(0, 1)] + [np.zeros(most)] * 3 + [np.full(most, sink) * U(.4, 1.6)], 1)
+        o = U(*layer); keep = np.arange(most) < n
+        if where is not None: m = len(where); keep &= U(0, 1) < where[(P[:, 1] * m).astype(int) % m, (P[:, 0] * m).astype(int) % m]
+        s.rows.append(P[keep]); s.order.append(o[keep]); s.kinds.append(np.full(keep.sum(), kind)); s.gid.append(np.full(keep.sum(), k)); s.names.append(name); return s
     def drop(s, ground):
         o = np.argsort(np.concatenate(s.order), kind="stable"); P = np.concatenate(s.rows)[o]; K = np.concatenate(s.kinds)[o]; s.g = np.concatenate(s.gid)[o]
         s.h, s.i, s.x, s.y = _drop(s.T, ground, P, K); s.hit = s.i >= 0; return s
     def rand(s, k, lo=0., hi=1.): v = s.T.rng(s.key * 50 + 40 + k).uniform(lo, hi, len(s.g) + 1).astype(np.float32); return v[s.i]
+    def soften(s, x):
+        """Smooth the pixel stairs where one piece meets another. Use on the finished colour and height."""
+        e = np.zeros_like(s.hit)
+        for a in (0, 1):
+            d = s.i != np.roll(s.i, 1, a); e |= d | np.roll(d, -1, a)
+        m = np.clip(gaussian_filter(e.astype(np.float32), .6, mode="wrap") * 1.6, 0, 1); y = gaussian_filter(x, (.75, .75, 0)[:x.ndim], mode="wrap")
+        return x + (y - x) * (m[..., None] if x.ndim == 3 else m)
     def group(s, name): return (np.append(s.g, -1)[s.i] == s.names.index(name)).astype(np.float32)
 @memo
 def _drop(T, ground, P, K):
-    P = P.copy(); g = ground.astype(np.float32); _scatter(resize(g, SIM), P, K, 0, True)       # settle at a fixed size so every output size piles the same
-    return _scatter(g, P, K, 0, False)
+    P = P.copy(); g = ground.astype(np.float32); _scatter(resize(g, SIM), P, K, T.sim.noise(9990, 24, 300, .7), True)       # settle at a fixed size so every output size piles the same
+    return _scatter(g, P, K, T.noise(9990, 24, 300, .7), False)

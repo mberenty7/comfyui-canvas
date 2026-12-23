@@ -14,7 +14,7 @@ LAYOUT   stones(T,id,nu,nv,jitter,round) irregular cells | bricks(T,id,courses(e
 SHAPE    erode(S,h,relief,drops=450000) -> h, silt | flutes(S,h,id) -> h, slope, grooves   (steep walls only)
 DETAIL   chips(T,id,warp_id,size) -2..2, use x.02-.06 | cracks(T,id,cells,width,where=) | pits(T,id,scale,cover) | grit(T,id,scale) -> h, Cells | grain(T,id,u,v,stretch)
 WEAR     flakes(T,id,cover,size) -> mask, depth | scratches(T,id,count,width,angle) | runs(src,length,gain) drips down | moss(T,id,h,amount,low) -> mask, tuft ; moss_color(T,id,tuft)
-SCATTER  s = Scatter(T, id); s.add(name, LEAF|TWIG|CHIP, density 0..1, most, (len lo,hi), (width/length lo,hi), bend, curl, lift, shape, layer=(0 bottom..1 top), angle=(deg, spread)); s.drop(ground)
+SCATTER  s = Scatter(T, id); s.add(name, LEAF|TWIG|CHIP|ROCK, density 0..1, most, (len lo,hi), (width/length lo,hi), bend, curl, lift, shape, layer=(0 bottom..1 top), angle=(deg, spread), sink=burial depth, where=0..1 field: chance a piece stays); s.drop(ground)
          -> s.h s.hit s.x s.y (-1..1 on the piece) s.rand(k,lo,hi) s.group(name). Pieces settle on the pile. Ground and s.h are in TILE WIDTHS, not 0..1: end with (h-lo)/(hi-lo) and relief hi-lo.
          Raising density adds pieces without moving the others. Cost is mostly piece count: ~50k pieces = ~3 s per change.
 WATER    pool(T,h,coverage) -> h, wet, depth, above | water_color(T,depth,id) -> colour, rim
@@ -26,5 +26,7 @@ Lessons
 - Relief: ground .02-.04, brick .02, painted metal under .01. Too tall is the usual first mistake.
 - Big one-off features (large rust patch, one odd stone) give the repeat away.
 - After changing a mask, check whether it used the raw or blurred height; erosion magnifies small differences.
+- Rocks: ROCK with curl .7-1 (tallness), shape 0 sharp .. 1 river-worn, sink .05-.15. Use 3-4 size groups; one large-scale field in where= makes drifts and bare patches. Small stones take the soil's colour.
+- Scatter edges: finish with s.soften(colour) and s.soften(height) or pieces show pixel stairs.
 - Scatter: many small dull pieces + few large bright ones. Keep piece colours close together (contrast comes from shadow), twigs nearly straight, tilt small.
 - References named popup_far_* are Substance Source renders sharing one camera: preview with --zoom 1 --pitch 54 lines up. Their light patches are lighting, not material: flatten before sampling colour.
