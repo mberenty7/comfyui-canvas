@@ -29,12 +29,12 @@ def save(o, d, name, m, seed, over):
         sliders={k: dict(label=v[0], default=v[1], min=v[2], max=v[3]) for k, v in m.PARAMS.items()}, seams=seams(o)), open(p + "material.json", "w"), indent=1)
 
 @njit(parallel=True, fastmath=True, cache=True)
-def _render(h, c, n, r, a, mt, w, H, zoom, pitch, lx, ly, lz):
+def _render(h, c, n, r, a, mt, w, H, zoom, pitch, yaw, lx, ly, lz):
     N = h.shape[0]; out = np.zeros((H, w, 3), np.float32); f = 1908 / 2048 * w; p = math.radians(pitch); cp = math.cos(p); sp = math.sin(p); hm = h.max(); cam = 1.496 * sp / zoom; ox = .15; oy = .2
-    q = math.sqrt(lx * lx + ly * ly + lz * lz); lx /= q; ly /= q; lz /= q
+    q = math.sqrt(lx * lx + ly * ly + lz * lz); lx /= q; ly /= q; lz /= q; cy = math.cos(math.radians(yaw)); sy = math.sin(math.radians(yaw)); lx, ly = lx * cy - ly * sy, lx * sy + ly * cy
     for j in prange(H):
         for i in range(w):
-            x = i + .5 - w / 2; y = j + .5 - H / 2; dx = x; dy = f * cp - y * sp; dz = -(y * cp + f * sp); q = math.sqrt(dx * dx + dy * dy + dz * dz); dx /= q; dy /= q; dz /= q
+            x = i + .5 - w / 2; y = j + .5 - H / 2; dx = x; dy = f * cp - y * sp; dz = -(y * cp + f * sp); dx, dy = dx * cy - dy * sy, dx * sy + dy * cy; q = math.sqrt(dx * dx + dy * dy + dz * dz); dx /= q; dy /= q; dz /= q
             t = (cam - hm) / -dz; te = cam / -dz; st = (te - t) / 110; hit = te
             for k in range(111):
                 if cam + dz * t <= bil(h, (oy - dy * t) * N, (ox + dx * t) * N):
@@ -60,25 +60,25 @@ def _render(h, c, n, r, a, mt, w, H, zoom, pitch, lx, ly, lz):
                 v = (al + min(F * d * G * math.pi, 2.)) * nl * sh * (3.1, 3.0, 2.85)[ch] + (al * up + Fv * 1.6 * sky) * (.50, .57, .66)[ch] * A
                 v *= .5; out[j, i, ch] = (v * (2.51 * v + .03)) / (v * (2.43 * v + .59) + .14)
     return out
-def render(o, w=1600, zoom=1., pitch=54., light=(-.52, .36, .66), S=2):
+def render(o, w=1600, zoom=1., pitch=54., yaw=0., light=(-.52, .36, .66), S=2):
     f = lambda k: np.ascontiguousarray(o[k].astype(np.float32)); H = w * 9 // 16
-    im = _render(f("height") * np.float32(o["relief"]), np.ascontiguousarray((o["color"] ** 2.2).astype(np.float32)), f("normal"), f("rough"), f("ao"), f("metal"), w * S, H * S, zoom, pitch, *light)
+    im = _render(f("height") * np.float32(o["relief"]), np.ascontiguousarray((o["color"] ** 2.2).astype(np.float32)), f("normal"), f("rough"), f("ao"), f("metal"), w * S, H * S, zoom, pitch, yaw, *light)
     return im8(np.clip(im, 0, 1).reshape(H, S, w, S, 3).mean((1, 3)) ** (1 / 2.2))
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("mode"); a.add_argument("recipe"); a.add_argument("--size", type=int, default=1024); a.add_argument("--seed", type=int, default=7); a.add_argument("--set", nargs="*", default=[])
-    a.add_argument("--out", default="out"); a.add_argument("--ref"); a.add_argument("--zoom", type=float, default=1.); a.add_argument("--pitch", type=float, default=54.); a = a.parse_args()
+    a.add_argument("--out", default="out"); a.add_argument("--ref"); a.add_argument("--zoom", type=float, default=1.); a.add_argument("--pitch", type=float, default=54.); a.add_argument("--yaw", type=float, default=0.); a = a.parse_args()
     m = load(a.recipe); name = os.path.basename(a.recipe)[:-3]; over = {k: float(v) for k, v in (s.split("=") for s in a.set)}; os.makedirs(a.out, exist_ok=True); t = time.time()
     if a.mode == "sweep":                                    # each slider at min / default / max
         R = []
         for k, v in m.PARAMS.items():
             row = []
             for x in (v[2], v[1], v[3]):
-                t = time.time(); im = render(cook(m, a.size, a.seed, {**over, k: x}), 480, a.zoom, a.pitch); ImageDraw.Draw(im).text((8, 6), f"{v[0]} = {x:g}  ({time.time() - t:.1f}s)", fill="white", stroke_width=2, stroke_fill="black"); row.append(np.asarray(im))
+                t = time.time(); im = render(cook(m, a.size, a.seed, {**over, k: x}), 480, a.zoom, a.pitch, a.yaw); ImageDraw.Draw(im).text((8, 6), f"{v[0]} = {x:g}  ({time.time() - t:.1f}s)", fill="white", stroke_width=2, stroke_fill="black"); row.append(np.asarray(im))
             R.append(np.hstack(row))
         Image.fromarray(np.vstack(R)).save(f"{a.out}/{name}_sweep.jpg", quality=88); sys.exit()
     o = cook(m, a.size, a.seed, over); print(f"cook {time.time() - t:.1f}s  displacement {o['relief']:.4f}  seams {seams(o)}")
     if a.mode == "cook": save(o, a.out, name, m, a.seed, over)
-    im = render(o, 1600, a.zoom, a.pitch)
+    im = render(o, 1600, a.zoom, a.pitch, a.yaw)
     if a.ref: r = Image.open(a.ref).convert("RGB"); r = r.resize((1600, r.height * 1600 // r.width)); im = Image.fromarray(np.vstack([np.asarray(r), np.asarray(im)]))
     im.save(f"{a.out}/{name}_preview.png")

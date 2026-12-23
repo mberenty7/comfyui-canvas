@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "dc622aa6683c",
+   "build": "ae061cdd92d7",
    "label": "Aged brick",
    "sliders": [
     {
@@ -81,7 +81,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "c93ad5b37069",
+   "build": "2c8b1a14c415",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -152,7 +152,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "0cbaf13d73de",
+   "build": "374cc27f41be",
    "label": "Forest floor",
    "sliders": [
     {
@@ -239,7 +239,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "e9e846eca0dd",
+   "build": "43d3e23131f2",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -321,6 +321,109 @@
      "min": 0.4,
      "max": 1.5,
      "step": 0.01
+    }
+   ]
+  },
+  {
+   "id": "painted_planks",
+   "build": "f6d15c315f7d",
+   "label": "Washed-out painted planks",
+   "sliders": [
+    {
+     "name": "count",
+     "label": "Planks",
+     "default": 4,
+     "min": 2,
+     "max": 8,
+     "step": 0.05
+    },
+    {
+     "name": "gap",
+     "label": "Gap width",
+     "default": 0.0035,
+     "min": 0.001,
+     "max": 0.012,
+     "step": 0.0001
+    },
+    {
+     "name": "ends",
+     "label": "Board ends",
+     "default": 0,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "broken",
+     "label": "Chipped edges",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "grain",
+     "label": "Grain",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "knots",
+     "label": "Knots",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "paint",
+     "label": "Paint left",
+     "default": 0.45,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "bare",
+     "label": "Bare wood streaks",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "green",
+     "label": "Green tint",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "grime",
+     "label": "Grime",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "marks",
+     "label": "Dents and scratches",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.013,
+     "min": 0.004,
+     "max": 0.03,
+     "step": 0.0001
     }
    ]
   }

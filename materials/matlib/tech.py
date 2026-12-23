@@ -80,12 +80,13 @@ def flakes(T, id, cover=.2, size=64):
     w = .62 * T.noise(id, 1.6, 12, 1.) + .5 * T.noise(id + 1, 8, 90, .75) + .16 * T.noise(id + 2, 50, 450, .25); s = w - np.quantile(w, 1 - cover)
     c = stones(T, id + 3, size, size, 1., None, .004); return ss(-.02, .02, s + .75 * c.rand(1, -.32, .32)), s
 @memo
-def scratches(T, id, count=46, width=.0012, angle=30):
+def scratches(T, id, count=46, width=.0012, angle=30, length=(.03, .2)):
     """Straight-ish scratches, mask 0..1."""
     r = T.rng(id); U, V = T.u, T.v; o = np.zeros((T.n, T.n), np.float32)
     for _ in range(count):
-        x, y = r.random(2); a = np.deg2rad(r.normal(angle, 28)); L = r.uniform(.03, .2); w = width * r.uniform(.6, 1.4); dx, dy = wrapd(U - x), wrapd(V - y)
-        t = dx * np.cos(a) + dy * np.sin(a); p = -dx * np.sin(a) + dy * np.cos(a); o = np.maximum(o, r.uniform(.4, 1) * (1 - ss(w * .5, w * 1.4, abs(p))) * (1 - ss(L * .6, L, abs(t))))
+        x, y = r.random(2); a = np.deg2rad(r.normal(angle, 28)); L = r.uniform(*length); w = width * r.uniform(.6, 1.4); m = min(T.n // 2 - 1, int((L + 2 * w) * T.n) + 2)
+        J, I = np.ix_((int(y * T.n) + np.arange(-m, m + 1)) % T.n, (int(x * T.n) + np.arange(-m, m + 1)) % T.n); dx, dy = wrapd(U[J, I] - x), wrapd(V[J, I] - y)
+        t = dx * np.cos(a) + dy * np.sin(a); p = -dx * np.sin(a) + dy * np.cos(a); o[J, I] = np.maximum(o[J, I], r.uniform(.4, 1) * (1 - ss(w * .5, w * 1.4, abs(p))) * (1 - ss(L * .6, L, abs(t))))
     return o
 def moss(T, id, h, amount=.5, low=None):
     """Grows from low areas. Returns (mask, tuft height). low: 0..1 'how sheltered', default from height."""
@@ -112,6 +113,27 @@ def bricks(T, id=1, courses=12, per_row=4, gap=.010, round=.004, wobble=.0012, b
     du, dv = (x - col - .5) / per_row, (y - row - .5) / courses; k = 2 / round
     e = -np.log(np.exp(-k * (.5 / per_row - abs(du))) + np.exp(-k * (.5 / courses - abs(dv)))) / k - gap / 2
     return Cells(T, id, (row % courses) * per_row + col % per_row, e.astype(np.float32), du, dv, courses * per_row)
+
+def planks(T, id=1, count=4, gap=.004, ends=0., vary=.12, wobble=.0008):
+    """Boards running along V, like grain(). vary: uneven widths. ends: chance that a board has a butt joint. Returns Cells; .edge is <0 in the gap."""
+    count = int(round(count)); r = T.rng(id); cut = (np.arange(count) + r.uniform(-vary, vary, count)) / count; cut = np.append(cut - cut[0], 1.)
+    u = (T.u + .4 / count + wobble * T.noise(id, 2, 40, 1.1)) % 1; i = np.clip(np.searchsorted(cut, u, side="right") - 1, 0, count - 1); half = (cut[i + 1] - cut[i]) / 2; du = u - cut[i] - half
+    joint = ((r.permutation(count) + r.uniform(.1, .9, count)) / count)[i]; dv = wrapd(T.v - joint - .5); e = half - abs(du); e = np.where((r.random(count) < ends)[i], np.minimum(e, .5 - abs(dv)), e)
+    return Cells(T, id, i, (e - gap / 2).astype(np.float32), du.astype(np.float32), dv.astype(np.float32), count)
+def wood(T, id, c, spacing=.008, knots=.5, arch=1.):
+    """Growth rings of flat-sawn boards along V: straight lines, cathedral arches, closed rings round knots. c: Cells from planks().
+    Returns (line 0..1, dark ring edges; knot 0..1; bend: sideways shift that carries fibres round knots; tone 0..1 random per ring)."""
+    wave = lambda k, n=4: sum(c.rand(k + 2 * m, .4, 1) * np.sin(2 * np.pi * (m * T.v + c.rand(k + 2 * m + 1))) / m for m in range(1, n + 1)) * .7
+    depth = arch * (.055 + c.rand(29, 0, .05) + .045 * wave(10, 2)); x = c.du - c.rand(30, -.16, .16) - .012 * wave(40, 3)
+    r = np.hypot(x, depth) + .0022 * T.noise(id, 3, 30, .9, (1, 4)) + .0006 * T.noise(id + 1, 40, 200, .6, (1, 5)); bend = np.zeros_like(r); knot = np.zeros_like(r); R = T.rng(id + 2)
+    for k in range(c.n * 5):
+        keep, ku, kv, w = R.random() < knots, R.random(), R.random(), .008 + .018 * R.random() ** 2; s = R.uniform(1.4, 2.6)
+        if not keep: continue
+        mine = c.id == c.id[int(kv * T.n), int(ku * T.n)]; q = np.hypot(wrapd(T.u - ku) / w, wrapd(T.v - kv) / (w * s)) * (1 + .10 * T.noise(id + 3, 6, 40, .9))
+        b = 1.7 * w * np.exp(-.6 * q * q) * mine; r = r + b; bend = bend + b; knot = np.maximum(knot, (1 - ss(.35, .75, q)) * mine)
+    p = r / spacing; t = T.rng(id + 4).random(4096); p = p + 1.3 * np.interp(p * .37 % 4095, np.arange(4096), t); g = [abs(wrapd(np.roll(p, -1, a) - p)) for a in (0, 1)]
+    i = np.floor(p).astype(int); f = p - i; line = ss(.35, .90, f) * (1 - ss(.92, 1., f)); fade = 1 - ss(.22, .5, np.maximum(*g))
+    return (line * (.35 + .65 * t[i % 4096]) * fade).astype(np.float32), knot.astype(np.float32), bend.astype(np.float32), t[(i + 77) % 4096].astype(np.float32)
 
 # ---- scattering ----
 LEAF, TWIG, CHIP, ROCK = 0, 1, 2, 3
