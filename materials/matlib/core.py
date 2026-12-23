@@ -92,7 +92,7 @@ class Surface:
         return s
     def shade(s, f): s.c = s.c * f[..., None]; return s
     def out(s, height, relief, **masks):
-        """relief = full height range / tile width."""
+        """relief = full height range / tile width. A mask named opacity (1 solid, 0 hole) becomes the opacity map."""
         return dict(color=np.clip(s.c, 0, 1), rough=np.clip(s.r, .04, 1), metal=np.clip(s.m, 0, 1), height=height, relief=relief, masks=masks)
 
 # ---- maps ----

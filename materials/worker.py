@@ -3,7 +3,7 @@
 One JSON request per line on stdin, one JSON reply per line on stdout:
   {"id", "op": "describe"}                                              -> {"materials": [...]}
   {"id", "op": "preview", "material", "values", "seed", "view", "width"} -> {"image": base64 jpeg}
-  {"id", "op": "maps", "material", "values", "seed", "size"}            -> {"maps": {color, normal, orm, height: base64 jpeg}, "displacement", "shading"}
+  {"id", "op": "maps", "material", "values", "seed", "size"}            -> {"maps": {color, normal, orm, height, opacity if it has holes: base64 jpeg}, "displacement", "shading"}
   {"id", "op": "cook", "material", "values", "seed", "size", "dir"}      -> {"files": {socket: path}, "displacement", "seams"}
 Exits when stdin closes, so it never outlives the server.
 """
@@ -59,7 +59,7 @@ def maps(r):
     """Every map as a JPEG, for the 3D view."""
     m = recipe(r["material"]); o = cook(m, int(r.get("size", 1024)), int(r.get("seed", 0)) + BASE_SEED, r.get("values") or {})
     def jpg(x): b = io.BytesIO(); im8(x).save(b, "JPEG", quality=92, subsampling=0); return base64.b64encode(b.getvalue()).decode()
-    return dict(maps=dict(color=jpg(o["color"]), normal=jpg(o["normal"] * .5 + .5), orm=jpg(np.stack([o["ao"], o["rough"], o["metal"]], -1)), height=jpg(o["height"])),
+    return dict(maps=dict(color=jpg(o["color"]), normal=jpg(o["normal"] * .5 + .5), orm=jpg(np.stack([o["ao"], o["rough"], o["metal"]], -1)), height=jpg(o["height"]), **({} if o["opacity"] is None else dict(opacity=jpg(o["opacity"])))),
         displacement=round(float(o["relief"]), 5), shading=shading(m))
 
 def cook_files(r):
@@ -67,7 +67,7 @@ def cook_files(r):
     o = cook(m, int(r.get("size", 1024)), seed, values); save(o, d, "m", m, seed, values)
     render(o, 1280, **getattr(m, "VIEW", {})).save(os.path.join(d, "m_preview.png"))
     info = json.load(open(os.path.join(d, "m_material.json")))
-    files = {k: os.path.join(d, f"m_{f}.png") for k, f in dict(basecolor="basecolor", normal="normal_gl", height="height16", orm="orm", preview="preview").items()}
+    files = {k: os.path.join(d, f"m_{f}.png") for k, f in dict(basecolor="basecolor", normal="normal_gl", height="height16", orm="orm", opacity="opacity", preview="preview").items()}
     return dict(files=files, displacement=info["displacement"], seams=info["seams"], library=info["library"], shading=info["shading"])
 
 OPS = dict(describe=lambda r: describe(), preview=preview, maps=maps, cook=cook_files)

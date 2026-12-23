@@ -35,7 +35,9 @@ check('previews are images and sliders change them', a.headers.get('content-type
 check('unknown material refused', (await preview({ material: '../worker' })).status === 400);
 
 const m3 = must(await call('POST', '/api/materials/maps', { material: 'heather_knit', size: 512 }));
-check('3D view gets four maps and cloth shading', ['color', 'normal', 'orm', 'height'].every((k) => Buffer.from(m3.maps[k], 'base64').readUInt16BE(0) === 0xffd8) && m3.displacement > 0 && m3.shading.kind === 'fabric', m3.shading);
+check('3D view gets four maps and cloth shading', ['color', 'normal', 'orm', 'height'].every((k) => Buffer.from(m3.maps[k], 'base64').readUInt16BE(0) === 0xffd8) && m3.displacement > 0 && m3.shading.kind === 'fabric' && !m3.maps.opacity, m3.shading);
+const m4 = must(await call('POST', '/api/materials/maps', { material: 'burlap', size: 512 }));
+check('open weave comes with an opacity map', !!m4.maps.opacity);
 
 const project = must(await call('POST', '/api/projects', { name: 'material smoke test' }));
 try {
@@ -57,7 +59,7 @@ try {
   const r1 = must(await call('POST', `${G}/run`, {}));
   check('run succeeds', r1.status === 'succeeded', r1);
   const out = Object.fromEntries(r1.outputDetails.map((o) => [o.provenance.socket, o]));
-  check('five named maps', ['basecolor', 'normal', 'height', 'orm', 'preview'].every((k) => out[k]?.file.includes(k)), Object.keys(out));
+  check('six named maps', ['basecolor', 'normal', 'height', 'orm', 'opacity', 'preview'].every((k) => out[k]?.file.includes(k)), Object.keys(out));
   check('height is a 512px 16-bit PNG', JSON.stringify(png(out.height.path)) === '{"w":512,"h":512,"depth":16}', png(out.height.path));
   check('provenance records sliders and displacement', out.orm.provenance.values.moss === 0.6 && out.orm.provenance.displacement > 0, out.orm.provenance);
   const r2 = must(await call('POST', `${G}/run`, {}));

@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "f2371592962d",
+   "build": "7911be111c7f",
    "label": "Aged brick",
    "sliders": [
     {
@@ -85,8 +85,128 @@
    }
   },
   {
+   "id": "burlap",
+   "build": "89f643a3895e",
+   "label": "Jute burlap",
+   "sliders": [
+    {
+     "name": "threads",
+     "label": "Threads per tile",
+     "default": 40,
+     "min": 16,
+     "max": 90,
+     "step": 0.5
+    },
+    {
+     "name": "warp",
+     "label": "Vertical thread",
+     "default": 0.75,
+     "min": 0.3,
+     "max": 1,
+     "step": 0.005
+    },
+    {
+     "name": "weft",
+     "label": "Horizontal thread",
+     "default": 0.53,
+     "min": 0.3,
+     "max": 1,
+     "step": 0.005
+    },
+    {
+     "name": "twill",
+     "label": "Twill weave",
+     "default": 0,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "uneven",
+     "label": "Uneven threads",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "wander",
+     "label": "Loose weave",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "fibre",
+     "label": "Coarse fibers",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "hairs",
+     "label": "Stray hairs",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "aging",
+     "label": "Color variety",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "hue",
+     "label": "Color shift",
+     "default": 0,
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01
+    },
+    {
+     "name": "sat",
+     "label": "Color strength",
+     "default": 1,
+     "min": 0,
+     "max": 3,
+     "step": 0.01
+    },
+    {
+     "name": "light",
+     "label": "Lightness",
+     "default": 1,
+     "min": 0.3,
+     "max": 1.4,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.012,
+     "min": 0.003,
+     "max": 0.025,
+     "step": 0.0001
+    }
+   ],
+   "shading": {
+    "kind": "fabric",
+    "shape": "cloth",
+    "repeat": 4,
+    "sheen": 0.35,
+    "sheen_roughness": 0.6,
+    "sheen_tint": 0.4,
+    "specular": 0.25
+   }
+  },
+  {
    "id": "chipped_paint",
-   "build": "4e168a7ffa83",
+   "build": "d6fbf08cfb7d",
    "label": "Chipped painted metal",
    "sliders": [
     {
@@ -194,7 +314,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "400394dcd66a",
+   "build": "59c2834ed383",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -270,7 +390,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "a1469abeb9a3",
+   "build": "308cba9c3cd8",
    "label": "Forest floor",
    "sliders": [
     {
@@ -362,7 +482,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "eab053a91c5f",
+   "build": "83395fcf74c4",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -454,7 +574,7 @@
   },
   {
    "id": "gun_metal",
-   "build": "dc99334effee",
+   "build": "bd02eb3ec047",
    "label": "Worn gun metal",
    "sliders": [
     {
@@ -562,7 +682,7 @@
   },
   {
    "id": "heather_knit",
-   "build": "0ce5269dd301",
+   "build": "c27a05a01b75",
    "label": "Heathered fleece knit",
    "sliders": [
     {
@@ -666,7 +786,7 @@
   },
   {
    "id": "painted_planks",
-   "build": "0d86d10090ee",
+   "build": "5787c841db7e",
    "label": "Washed-out painted planks",
    "sliders": [
     {
@@ -774,7 +894,7 @@
   },
   {
    "id": "roof_tiles",
-   "build": "11988d238144",
+   "build": "bea9fa1ceee0",
    "label": "Weathered roof tiles",
    "sliders": [
     {

@@ -75,8 +75,8 @@ function View({ id }: { id: string }) {
           for (const size of [512, 1024, 2048]) {
             const r = await fetchMaps({ ...JSON.parse(now), size });
             if (now !== latest.current && size > 512) break;
-            const url = (k: keyof typeof r.maps) => `data:image/jpeg;base64,${r.maps[k]}`;
-            await scene.setMaps({ color: url('color'), normal: url('normal'), orm: url('orm'), height: url('height') }, r);
+            const url = (k: keyof typeof r.maps) => r.maps[k] && `data:image/jpeg;base64,${r.maps[k]}`;
+            await scene.setMaps({ color: url('color'), normal: url('normal'), orm: url('orm'), height: url('height'), opacity: url('opacity') }, r);
             if (now !== latest.current) break;
             if (size < 2048) setNote('Sharpening…');
           }

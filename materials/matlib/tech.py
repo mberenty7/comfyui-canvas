@@ -85,6 +85,23 @@ def grain(T, id, u=0., v=0., stretch=22):
     """Fibres along V (wood, brushed metal). Pass per-element u/v offsets so pieces differ."""
     f = lambda i, lo, hi, b: sample(T.noise(i, lo, hi, b, (1, stretch)), T.u + u, T.v + v); return .5 * f(id, 60, 480, .15) + .5 * f(id + 1, 18, 200, .5)
 
+def weave(T, id, warps=40, wefts=40, pattern=(1, 1, 1), warp=.6, weft=.45, vary=.2, wobble=.12, puff=.14):
+    """Interlaced threads: warp runs along V, weft along U. pattern (over, under, step): warp passes over 'over' wefts, under 'under', shifted by 'step' per thread:
+    (1,1,1) plain/burlap, (2,2,1) twill, (3,1,1) denim, (4,1,2) satin, (2,2,2) basket-like. Counts are rounded to fit the pattern. warp/weft: thread width in thread spacings
+    (1 = touching). puff: soft threads swell where they lie on top and pinch where they are crossed. Returns h (0..1, 0 = hole), is_warp, along (tile units), across (-1..1), cu, cv (thread centre: sample noise there for per-thread colour), hole mask."""
+    o, d, st = (int(round(q)) for q in pattern); P = o + d; nw, nf = (max(P, int(round(c / P)) * P) for c in (warps, wefts)); r = T.rng(id); W = lambda k, s: wobble * T.noise(id + k, 2, 26, .7, s)
+    X = T.u * nw + W(1, (1, 2.5)) + .5; Y = T.v * nf + W(2, (2.5, 1)) + .5; i, j = np.floor(X).astype(int), np.floor(Y).astype(int)
+    up = lambda a, b: np.where(((b % nf) + st * (a % nw)) % P < o, 1., -1.)
+    def bend(x, f):                                                         # height of a thread between crossings: f(k) is +-1 at crossing k
+        k = np.floor(x - .5).astype(int); t = ss(.12, .88, x - .5 - k); return lerp(f(k), f(k + 1), t)
+    thick = lambda a, n, k, base, nz: base * (1 + vary * (r.uniform(-1, 1, n)[a % n] * .8 + .35 * nz))
+    ww, wf = thick(i, nw, 0, warp, T.noise(id + 3, 3, 60, .6, (1, 2))), thick(j, nf, 1, weft, T.noise(id + 4, 3, 60, .6, (2, 1)))
+    ba, bb = bend(Y, lambda k: up(i, k)), -bend(X, lambda k: up(k, j)); ww, wf = ww * (1 + puff * ba), wf * (1 + puff * bb)
+    ta, tb = 2 * (X - i - .5) / ww, 2 * (Y - j - .5) / wf; round_ = lambda t: np.sqrt(np.clip(1 - t * t, 0, 1)); m = max(warp, weft)
+    za = np.where(abs(ta) < 1, .5 + .20 * ba + .28 * warp / m * round_(ta) ** .8, 0); zb = np.where(abs(tb) < 1, .5 + .20 * bb + .28 * weft / m * round_(tb) ** .8, 0)
+    a = za >= zb; h = np.maximum(za, zb); f = lambda x: x.astype(np.float32)
+    return f(h), a, f(np.where(a, T.v, T.u)), f(np.where(a, ta, tb)), f(np.where(a, (i % nw) / nw, T.u)), f(np.where(a, T.v, (j % nf) / nf)), h <= 0
+
 # ---- colour ----
 def tint(c, hue, sat, val):
     """Turn the hue (YIQ rotation), then scale colour strength and lightness."""

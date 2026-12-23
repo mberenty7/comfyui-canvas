@@ -32,7 +32,7 @@ export interface MaterialShading {
   specular?: number;
 }
 export interface MaterialMaps {
-  maps: { color: string; normal: string; orm: string; height: string }; // base64 JPEG
+  maps: { color: string; normal: string; orm: string; height: string; opacity?: string }; // base64 JPEG
   displacement: number;
   shading: MaterialShading;
 }
@@ -60,6 +60,7 @@ export const MATERIAL_OUTPUTS: { handle: string; label: string; help: string }[]
   { handle: 'normal', label: 'normal', help: 'Normal map, OpenGL (Y+)' },
   { handle: 'height', label: 'height', help: '16-bit height' },
   { handle: 'orm', label: 'ORM', help: 'R = ambient occlusion, G = roughness, B = metallic' },
+  { handle: 'opacity', label: 'opacity', help: 'White = solid, black = hole. All white for materials without holes' },
   { handle: 'preview', label: 'preview', help: 'Lit preview render' },
 ];
 

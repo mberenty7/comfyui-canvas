@@ -212,17 +212,20 @@ export function createMaterialScene(host) {
       return t;
     });
 
-  /** maps: { color, normal, orm, height } URLs. info: { displacement, shading }. Resolves false if a newer call overtook it. */
+  /** maps: { color, normal, orm, height, opacity? } URLs. info: { displacement, shading }. Resolves false if a newer call overtook it. */
   async function setMaps(maps, info) {
     const mine = ++loadId;
-    const next = await Promise.all([load(maps.color, true), load(maps.normal), load(maps.orm), load(maps.height)]);
+    const next = await Promise.all([load(maps.color, true), load(maps.normal), load(maps.orm), load(maps.height), ...(maps.opacity ? [load(maps.opacity)] : [])]);
     if (mine !== loadId) { next.forEach((t) => t.dispose()); return false; }
     const first = !material.map;
     textures.forEach((t) => t.dispose());
     textures = next;
     [material.map, material.normalMap, material.aoMap, material.displacementMap] = next;
     material.roughnessMap = material.metalnessMap = next[2];
-    if (first) material.needsUpdate = true;
+    // Holes (open weave): multisampled coverage, so threads stay smooth and draw order doesn't matter.
+    if (first || !!material.alphaMap !== !!next[4]) material.needsUpdate = true;
+    material.alphaMap = next[4] ?? null;
+    material.alphaToCoverage = !!next[4];
     const c = document.createElement('canvas');
     c.width = c.height = 1;
     const g = c.getContext('2d', { willReadFrequently: true });

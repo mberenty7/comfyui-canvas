@@ -14,7 +14,7 @@ const { spawn } = require('child_process');
 
 const IDLE_MS = 15 * 60 * 1000;
 const SIZES = ['512', '1024', '2048', '4096'];
-const SOCKETS = ['basecolor', 'normal', 'height', 'orm', 'preview'];
+const SOCKETS = ['basecolor', 'normal', 'height', 'orm', 'opacity', 'preview'];
 const VIEWS = ['lit', 'color', 'normal', 'height', 'roughness'];
 const SETUP_HELP = 'Python for materials is not set up yet. In the Nodus folder run: npm run setup:materials';
 

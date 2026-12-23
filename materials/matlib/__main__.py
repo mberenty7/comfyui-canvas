@@ -12,7 +12,7 @@ def params(m, over={}):
     return types.SimpleNamespace(**{k: float(np.clip(over.get(k, v[1]), v[2], v[3])) for k, v in m.PARAMS.items()})
 def cook(m, n, seed=7, over={}):
     o = m.build(Tile(n, seed), params(m, over)); h = o["height"]; lo, hi = h.min(), h.max()
-    o["height"] = (h - lo) / (hi - lo); o["relief"] = float(o["relief"] * (hi - lo)); o["normal"] = normal(o["height"], o["relief"]); o["ao"] = ao(o["height"], o["relief"]); return o
+    o["height"] = (h - lo) / (hi - lo); o["relief"] = float(o["relief"] * (hi - lo)); o["normal"] = normal(o["height"], o["relief"]); o["ao"] = ao(o["height"], o["relief"]); o["opacity"] = o["masks"].pop("opacity", None); return o
 def im8(x): return Image.fromarray((np.clip(x, 0, 1) * 255 + .5).astype(np.uint8))
 def seams(o):
     r = {}
@@ -24,7 +24,7 @@ def shading(m): return dict(dict(kind="standard", shape="sphere", repeat=2), **g
 def save(o, d, name, m, seed, over):
     os.makedirs(d, exist_ok=True); p = f"{d}/{name}_"
     im8(o["color"]).save(p + "basecolor.png"); im8(o["normal"] * .5 + .5).save(p + "normal_gl.png"); Image.fromarray((o["height"] * 65535 + .5).astype(np.uint16)).save(p + "height16.png")
-    im8(np.stack([o["ao"], o["rough"], o["metal"]], -1)).save(p + "orm.png")
+    im8(np.stack([o["ao"], o["rough"], o["metal"]], -1)).save(p + "orm.png"); im8(np.ones_like(o["height"]) if o["opacity"] is None else o["opacity"]).save(p + "opacity.png")
     for k, x in o["masks"].items(): im8(x).save(f"{p}{k}_mask.png")
     json.dump(dict(name=name, library=__version__, seed=seed, displacement=round(o["relief"], 5), values=vars(params(m, over)),
         sliders={k: dict(label=v[0], default=v[1], min=v[2], max=v[3]) for k, v in m.PARAMS.items()}, seams=seams(o), shading=shading(m)), open(p + "material.json", "w"), indent=1)

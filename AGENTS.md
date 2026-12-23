@@ -184,7 +184,8 @@ Tiling PBR textures made by code: no ComfyUI, GPU or credits. Set up once with
 
 **Node `material`** (category Generate): settings `material`, `values` ({ slider: number }; patches
 merge, `null` resets one, changing `material` resets all), `seed` (0 = the approved look), `size`.
-Outputs `basecolor`, `normal` (OpenGL), `height` (16-bit), `orm` (AO/roughness/metallic), `preview`.
+Outputs `basecolor`, `normal` (OpenGL), `height` (16-bit), `orm` (AO/roughness/metallic),
+`opacity` (white unless the material has holes), `preview`.
 Displacement (× tile width) is in each output's provenance. Every material's sliders are in the
 catalog under `materials`. `POST /api/materials/preview {material, values, seed, view, quality}`
 returns a quick JPEG (`view`: lit, color, normal, height, roughness).

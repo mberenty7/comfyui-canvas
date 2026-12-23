@@ -33,7 +33,7 @@ module.exports = function createMaterialsRouter({ rootDir, configRef }) {
     }
   });
 
-  /** { material, values?, seed?, size? 512|1024|2048 } → { maps: { color, normal, orm, height } (base64 JPEG), displacement, shading }, for the 3D view */
+  /** { material, values?, seed?, size? 512|1024|2048 } → { maps: { color, normal, orm, height, opacity? } (base64 JPEG), displacement, shading }, for the 3D view */
   router.post('/api/materials/maps', async (req, res) => {
     try {
       const { material, values, seed, size } = req.body || {};

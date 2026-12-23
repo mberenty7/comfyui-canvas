@@ -17,7 +17,9 @@ LAYOUT   stones(T,id,nu,nv,jitter,round) irregular cells | bricks(T,id,courses(e
 SHAPE    erode(S,h,relief,drops=450000) -> h, silt | flutes(S,h,id) -> h, slope, grooves   (steep walls only)
 DETAIL   chips(T,id,warp_id,size) -2..2, use x.02-.06 | cracks(T,id,cells,width,where=) | pits(T,id,scale,cover) | grit(T,id,scale) -> h, Cells | grain(T,id,u,v,stretch)
          wood(T,id,cells,spacing,knots,arch) -> line (ring edges), knot, bend, tone. Add bend to u when sampling fibres so they flow round knots.
-FABRIC   knit(T,id,wales,courses,width,lean,wobble) -> h (0 = hole), along, across, cu, cv. sample(noise, cu, cv) colours whole stitches; noise stretch (k,1) runs along the yarn.
+FABRIC   weave(T,id,warps,wefts,(over,under,step),warp,weft,vary,wobble,puff) -> h, is_warp, along, across, cu, cv, hole. (1,1,1) plain, (2,2,1) twill, (3,1,1) denim, (4,1,2) satin.
+         Fibres: long thin noise sampled at (u + cu*7.3, v) for warp, its transpose for weft. Loose fibres: Scatter TWIG, 20k+, width .02-.04. Holes: s.out(..., opacity=mask), 1 solid 0 hole.
+         knit(T,id,wales,courses,width,lean,wobble) -> h (0 = hole), along, across, cu, cv. sample(noise, cu, cv) colours whole stitches; noise stretch (k,1) runs along the yarn.
          Set SHADING = dict(kind="fabric", sheen, sheen_roughness, sheen_tint 0 white..1 cloth colour, specular, shape="cloth", repeat). Other materials: SHADING = dict(shape="flat"|"sphere").
 WEAR     spots(T,id,across,(rmin,rmax),where=0..1 field,ragged .015 round ... .05 blotchy) -> mask, q (0 centre..1 rim), Cells: lichen, droplets, pits, moss clumps (dome = sqrt(1-q*q))
          worn(T,id,streaky,size,speckle) -> rank, streak mask: thin finish rubbing off metal; threshold twice (finish, then a wider frosted halo)
