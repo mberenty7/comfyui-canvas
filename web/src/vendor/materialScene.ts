@@ -101,6 +101,28 @@ const SHAPES = {
   flat: { make: () => new THREE.PlaneGeometry(3, 3, 700, 700).rotateX(-Math.PI / 2).translate(0, -0.35, 0), width: 3, tiles: [1, 1], camera: [0, 1.7, 2.7], target: [0, -0.35, 0.05] },
 };
 
+/** What metal reflects: pale floor, dark ceiling, two softboxes. Metal has no colour of its own to show without this. */
+function studio() {
+  const room = new THREE.Scene();
+  const dome = new THREE.SphereGeometry(20, 48, 32), at = dome.attributes.position, tone = [];
+  for (let i = 0; i < at.count; i++) {
+    const y = at.getY(i) / 20, t = Math.min(1, Math.max(0, (y + 0.32) / 0.42)), v = 0.78 + (0.2 - 0.78) * t * t * (3 - 2 * t);
+    tone.push(v, v, v * 0.97);
+  }
+  dome.setAttribute('color', new THREE.Float32BufferAttribute(tone, 3));
+  room.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const box = (x, y, z, w, h, power) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(power, power, power), side: THREE.DoubleSide }));
+    m.position.set(x, y, z).normalize().multiplyScalar(10);
+    m.lookAt(0, 0, 0);
+    room.add(m);
+  };
+  box(-0.85, 0.5, 0.05, 7, 5, 6);
+  box(0.45, 0.72, -0.6, 10, 6, 6);
+  box(0.9, 0.2, -0.45, 4, 8, 2.5);
+  return room;
+}
+
 export function createMaterialScene(host) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -114,8 +136,7 @@ export function createMaterialScene(host) {
   scene.background = new THREE.Color('#17181a');
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = pmrem.fromScene(new RoomEnvironment(), 0.03);
-  scene.environment = room.texture;
-  scene.environmentIntensity = 0.38; // mostly the key light, so folds and bumps read
+  let metalRoom = null; // made the first time a metal is shown
   const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 50);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -155,6 +176,13 @@ export function createMaterialScene(host) {
     material.sheenRoughness = x.sheen_roughness ?? 0.5;
     material.sheenColor.copy(s.average).lerp(new THREE.Color(1, 1, 1), 1 - (x.sheen_tint ?? 0.5));
     material.specularIntensity = fabric ? x.specular ?? 0.3 : 1;
+    const metal = x.kind === 'metal';
+    if (metal) metalRoom ??= pmrem.fromScene(studio(), 0.01);
+    scene.environment = (metal ? metalRoom : room).texture;
+    scene.environmentIntensity = metal ? 1 : 0.38; // others: mostly the key light, so folds and bumps read
+    scene.environmentRotation.y = metal ? ((40 - s.light) * Math.PI) / 180 : 0;
+    key.intensity = metal ? 0.25 : 2.5;
+    rim.intensity = metal ? 0.3 : 1.6;
     const a = (s.light * Math.PI) / 180;
     key.position.set(-Math.sin(a) * 5, 4.2, Math.cos(a) * 5);
     rim.position.set(Math.sin(a) * 4, 2.4, -Math.cos(a) * 5);
@@ -245,6 +273,7 @@ export function createMaterialScene(host) {
       ball.material.dispose();
       material.dispose();
       room.dispose();
+      metalRoom?.dispose();
       pmrem.dispose();
       renderer.dispose();
       renderer.domElement.remove();

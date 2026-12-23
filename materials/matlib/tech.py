@@ -75,6 +75,12 @@ def runs(src, length=.085, gain=3.2):
     """Streaks running down from a source mask (rust, soot, damp)."""
     n = len(src); f = np.fft.fftfreq(n, 1 / n)[:, None]; r = np.fft.ifft(np.fft.fft(src, axis=0) / (1 + 2j * np.pi * f * length), axis=0).real
     return np.clip(blur(np.clip(r, 0, None), .0008) * gain, 0, 1).astype(np.float32)
+def worn(T, id, streaky=.5, size=3., speckle=1.):
+    """How worn a thin finish is (bluing, plating, paint on metal), as an even 0..1 rank: threshold it for exact coverage, and use a second, wider
+    threshold for the halo round each patch. Edges break into specks, or into brushed streaks along U over 'streaky' of the area. Returns (rank, streak mask)."""
+    big = .80 * T.noise(id, size * .6, size * 5, .8) + .62 * T.noise(id + 6, size * 3, size * 24, .4); w = ss(-.35, .35, T.noise(id + 1, size * 1.3, size * 5, .9, (.7, 1)) + 2.2 * (streaky - .5)) * (streaky > .01)
+    tiny = T.noise(id + 3, 130, 620, .0); dots = .74 * T.noise(id + 2, 26, 190, .3) + .68 * tiny; lines = .85 * T.noise(id + 4, 90, 560, .1, (17, 1)) + .30 * T.noise(id + 2, 26, 170, .35) + .34 * tiny
+    return rank(big + speckle * lerp(dots, lines, w)), w
 def flakes(T, id, cover=.2, size=64):
     """Hard-edged flaking (paint, plaster). Returns (mask, depth into the flaked area)."""
     w = .62 * T.noise(id, 1.6, 12, 1.) + .5 * T.noise(id + 1, 8, 90, .75) + .16 * T.noise(id + 2, 50, 450, .25); s = w - np.quantile(w, 1 - cover)

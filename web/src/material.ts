@@ -21,9 +21,9 @@ export interface MaterialDef {
   shading?: MaterialShading;
   error?: string;
 }
-/** How a renderer should shade a material. "fabric" adds sheen: the soft edge glow of loose fibres. */
+/** How a renderer should shade a material. "fabric" adds sheen: the soft edge glow of loose fibres. "metal" is lit by a softbox studio. */
 export interface MaterialShading {
-  kind: 'standard' | 'fabric';
+  kind: 'standard' | 'fabric' | 'metal';
   shape: 'cloth' | 'sphere' | 'flat';
   repeat: number;
   sheen?: number;

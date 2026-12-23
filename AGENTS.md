@@ -193,7 +193,8 @@ returns a quick JPEG (`view`: lit, color, normal, height, roughness).
 
 **3D view.** "View in 3D" (or double-click the preview) opens `Material3DModal.tsx`; the scene is
 `web/src/vendor/materialScene.ts` (three.js: draped cloth, sphere, flat ground). A recipe's `SHADING`
-says how to shade it: `kind="fabric"` turns on sheen and weakens the reflection.
+says how to shade it: `kind="fabric"` turns on sheen and weakens the reflection;
+`kind="metal"` lights it with a softbox studio.
 
 **How it works.** `server/services/materials.js` keeps one Python process (`materials/worker.py`)
 running and stops it after 15 idle minutes. The library caches by content, so a slider only redoes

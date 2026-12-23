@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "b4627c8e808d",
+   "build": "625242f6f61c",
    "label": "Aged brick",
    "sliders": [
     {
@@ -86,7 +86,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "79a7ac890af9",
+   "build": "c46b1547f285",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -162,7 +162,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "58cd790cd47d",
+   "build": "78647c2b14b1",
    "label": "Forest floor",
    "sliders": [
     {
@@ -254,7 +254,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "a0f55d1ef8a0",
+   "build": "556be271de6a",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -345,8 +345,100 @@
    }
   },
   {
+   "id": "gun_metal",
+   "build": "470e48f8b170",
+   "label": "Worn gun metal",
+   "sliders": [
+    {
+     "name": "finish",
+     "label": "Dark finish left",
+     "default": 0.34,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "halo",
+     "label": "Frosted wear",
+     "default": 0.45,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "streaks",
+     "label": "Brushed streaks",
+     "default": 0.35,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "size",
+     "label": "Patch size",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "pits",
+     "label": "Pits and dots",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "corrode",
+     "label": "Corrosion",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "rust",
+     "label": "Rust tint",
+     "default": 0.3,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "polish",
+     "label": "Polish",
+     "default": 0.6,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "tone",
+     "label": "Metal lightness",
+     "default": 0.6,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 0.004,
+     "min": 0.0005,
+     "max": 0.012,
+     "step": 0.0001
+    }
+   ],
+   "shading": {
+    "kind": "metal",
+    "shape": "sphere",
+    "repeat": 2
+   }
+  },
+  {
    "id": "heather_knit",
-   "build": "b615be5568d4",
+   "build": "e600e69442ec",
    "label": "Heathered fleece knit",
    "sliders": [
     {
@@ -450,7 +542,7 @@
   },
   {
    "id": "painted_planks",
-   "build": "4ae53a7d5c8e",
+   "build": "efcf080ce820",
    "label": "Washed-out painted planks",
    "sliders": [
     {
