@@ -11,8 +11,10 @@ def params(m, over={}):
     if bad: raise ValueError(f"unknown slider(s) {sorted(bad)}; this material has {list(m.PARAMS)}")
     return types.SimpleNamespace(**{k: float(np.clip(over.get(k, v[1]), v[2], v[3])) for k, v in m.PARAMS.items()})
 def cook(m, n, seed=7, over={}):
-    o = m.build(Tile(n, seed), params(m, over)); h = o["height"]; lo, hi = h.min(), h.max()
-    o["height"] = (h - lo) / (hi - lo); o["relief"] = float(o["relief"] * (hi - lo)); o["normal"] = normal(o["height"], o["relief"]); o["ao"] = ao(o["height"], o["relief"]); o["opacity"] = o["masks"].pop("opacity", None); return o
+    o = m.build(Tile(n, seed), params(m, over)); h = o["height"]; lo, hi = h.min(), h.max(); span = hi - lo
+    # A flat height field (every pixel equal) would be 0/0 here: keep it flat with no relief instead of NaN maps.
+    flat = not np.isfinite(span) or span < 1e-9
+    o["height"] = np.zeros_like(h) if flat else (h - lo) / span; o["relief"] = 0. if flat else float(o["relief"] * span); o["normal"] = normal(o["height"], o["relief"]); o["ao"] = ao(o["height"], o["relief"]); o["opacity"] = o["masks"].pop("opacity", None); return o
 def im8(x): return Image.fromarray((np.clip(x, 0, 1) * 255 + .5).astype(np.uint8))
 def seams(o):
     r = {}
