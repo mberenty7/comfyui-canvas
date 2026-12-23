@@ -102,6 +102,42 @@ def weave(T, id, warps=40, wefts=40, pattern=(1, 1, 1), warp=.6, weft=.45, vary=
     a = za >= zb; h = np.maximum(za, zb); f = lambda x: x.astype(np.float32)
     return f(h), a, f(np.where(a, T.v, T.u)), f(np.where(a, ta, tb)), f(np.where(a, (i % nw) / nw, T.u)), f(np.where(a, T.v, (j % nf) / nf)), h <= 0
 
+# ---- hard surface ----
+class Panel:
+    """Hard-surface builder: stack boxes, chamfered plates and capsules like a blueprint. size = (width, height) of the design in its own units; it repeats
+    reps times across the tile and wraps, so parts may cross its border. Heights are in the same units. After add()/cut(): .h height, .part name lookup by
+    is_(name), .line 0..1 crisp edge lines, .edge distance to the nearest edge of the top-most part, .cell number of the design copy."""
+    def __init__(s, T, size=(900, 900), reps=1, floor=0., part="floor", line=2.2):
+        s.T, s.W, s.H, s.reps, s.lw = T, float(size[0]), float(size[1]), int(round(reps)), line
+        m = T.n // s.reps if T.n % s.reps == 0 else T.n                     # draw one copy and repeat it when it fits the pixels exactly
+        s.x, s.y = (a[:m, :m].astype(np.float32) for a in (T.u * s.W * s.reps, T.v * s.H * s.reps)); n = s.x.shape
+        s.px = s.W * s.reps / T.n; s.h = np.full(n, float(floor), np.float32); s.line = np.zeros(n, np.float32); s.edge = np.full(n, 99., np.float32); s.names = [part]; s.p = np.zeros(n, np.int16)
+        s.cell = (np.floor(T.u * s.reps) + s.reps * np.floor(T.v * s.reps)).astype(int)
+    def dist(s, at, half, bevel, corner, round_, every, count):
+        """t: 0 at the outline .. 1 where the bevel ends; d: distance inside the outline; i: distance inside the flat top."""
+        ex, ey = every; dx, dy = s.x - at[0], s.y - at[1]
+        w = lambda q, per, step, c: (lambda r: (r - step * np.clip(np.round(r / step), -(c - 1) / 2 if c % 2 else -c / 2, (c - 1) / 2 if c % 2 else c / 2)) if step else r)(q - per * np.round(q / per))
+        dx, dy = abs(w(dx, s.W, ex, count[0])), abs(w(dy, s.H, ey, count[1])); bx, by = np.broadcast_to(bevel, 2); a, b = half[0] - dx, half[1] - dy
+        if round_:
+            r = min(half) if round_ is True else round_; qx, qy = np.maximum(r - a, 0), np.maximum(r - b, 0); d = np.where((a < r) & (b < r), r - np.hypot(qx, qy), np.minimum(a, b)); return d / max(bx, 1e-3), d, d - bx
+        c = (half[0] + half[1] - corner - dx - dy) / math.sqrt(2) if corner else np.full_like(a, 1e6)
+        return np.minimum(np.minimum(a / max(bx, 1e-3), b / max(by, 1e-3)), c / max(min(bx, by) * 1.2, 1e-3)), np.minimum(np.minimum(a, b), c), np.minimum(np.minimum(a - bx, b - by), c - min(bx, by) * 1.2)
+    def add(s, part, at, half, top, bevel=4., bottom=None, corner=0., round=False, dome=False, every=(0, 0), count=(1, 1), line=1., cut=False):
+        """Raise a part. at: centre; half: half width, half height; bevel: width of the slope, or (x, y); corner: chamfer; round: True capsule or a radius;
+        every+count: repeat with this spacing. Finish with done(). bottom: height at the outline (default: the surface it stands on). dome: rounded instead of flat top."""
+        t, d, i = s.dist(at, half, bevel, corner, round, every, count); k = np.clip(t, 0, 1); k = np.sqrt(1 - (1 - k) ** 2) if dome else k
+        base = s.h if bottom is None else bottom; z = base + (top - base) * k; on = d > 0; on &= (z <= s.h) if cut else (z >= s.h - 1e-4)
+        if part not in s.names: s.names.append(part)
+        q = max(s.lw, 1.5 * s.px); g = lambda e: 1 - ss(.35 * q, q, abs(e))
+        ln = np.maximum(g(d - .5 * q), 0 if dome else g(i)) * line
+        s.h = np.where(on, z, s.h).astype(np.float32); s.line = np.where(on, ln, s.line).astype(np.float32); s.edge = np.where(on, np.minimum(d, abs(i)), s.edge).astype(np.float32)
+        s.p = np.where(on, s.names.index(part), s.p).astype(np.int16); return s
+    def done(s):
+        """Call once after the last part: repeats the drawn copy over the tile."""
+        k = s.T.n // len(s.h); s.h, s.line, s.edge, s.p = (np.tile(a, (k, k)) for a in (s.h, s.line, s.edge, s.p)); return s
+    def cut(s, part, at, half, depth, bevel=4., **k): """Sink a pocket to height 'depth'."""; return s.add(part, at, half, depth, bevel, cut=True, **k)
+    def is_(s, *names): return np.isin(s.p, [s.names.index(q) for q in names if q in s.names]).astype(np.float32)
+
 # ---- colour ----
 def tint(c, hue, sat, val):
     """Turn the hue (YIQ rotation), then scale colour strength and lightness."""

@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "7911be111c7f",
+   "build": "abfb48a7fd83",
    "label": "Aged brick",
    "sliders": [
     {
@@ -86,7 +86,7 @@
   },
   {
    "id": "burlap",
-   "build": "89f643a3895e",
+   "build": "9a1279f6d696",
    "label": "Jute burlap",
    "sliders": [
     {
@@ -206,7 +206,7 @@
   },
   {
    "id": "chipped_paint",
-   "build": "d6fbf08cfb7d",
+   "build": "bb9f075d53cf",
    "label": "Chipped painted metal",
    "sliders": [
     {
@@ -314,7 +314,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "59c2834ed383",
+   "build": "8028437c81f8",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -390,7 +390,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "308cba9c3cd8",
+   "build": "35cb1c4d4de1",
    "label": "Forest floor",
    "sliders": [
     {
@@ -482,7 +482,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "83395fcf74c4",
+   "build": "259944fd9f8e",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -574,7 +574,7 @@
   },
   {
    "id": "gun_metal",
-   "build": "bd02eb3ec047",
+   "build": "5505f9b7e6bb",
    "label": "Worn gun metal",
    "sliders": [
     {
@@ -682,7 +682,7 @@
   },
   {
    "id": "heather_knit",
-   "build": "c27a05a01b75",
+   "build": "be6173d5d746",
    "label": "Heathered fleece knit",
    "sliders": [
     {
@@ -786,7 +786,7 @@
   },
   {
    "id": "painted_planks",
-   "build": "5787c841db7e",
+   "build": "7cba08a3c43a",
    "label": "Washed-out painted planks",
    "sliders": [
     {
@@ -894,7 +894,7 @@
   },
   {
    "id": "roof_tiles",
-   "build": "bea9fa1ceee0",
+   "build": "3b84cb3bf57d",
    "label": "Weathered roof tiles",
    "sliders": [
     {
@@ -1006,6 +1006,130 @@
     "kind": "standard",
     "shape": "flat",
     "repeat": 2
+   }
+  },
+  {
+   "id": "scifi_panels",
+   "build": "1ac75dbe68a6",
+   "label": "Sci-fi wall panels",
+   "sliders": [
+    {
+     "name": "reps",
+     "label": "Panels across",
+     "default": 2,
+     "min": 1,
+     "max": 4,
+     "step": 0.01
+    },
+    {
+     "name": "depth",
+     "label": "Depth",
+     "default": 1,
+     "min": 0.3,
+     "max": 1.6,
+     "step": 0.01
+    },
+    {
+     "name": "bevel",
+     "label": "Bevel size",
+     "default": 1,
+     "min": 0.3,
+     "max": 1.8,
+     "step": 0.01
+    },
+    {
+     "name": "lines",
+     "label": "Edge highlights",
+     "default": 0.7,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "patches",
+     "label": "Paint patches",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "dents",
+     "label": "Dents",
+     "default": 0.4,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "wear",
+     "label": "Worn edges",
+     "default": 0.15,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "grime",
+     "label": "Shadow grime",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "gloss",
+     "label": "Paint gloss",
+     "default": 0.55,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "lens",
+     "label": "Lens brightness",
+     "default": 0.6,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "hue",
+     "label": "Paint color shift",
+     "default": 0,
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01
+    },
+    {
+     "name": "sat",
+     "label": "Paint color strength",
+     "default": 1,
+     "min": 0,
+     "max": 2,
+     "step": 0.01
+    },
+    {
+     "name": "light",
+     "label": "Paint lightness",
+     "default": 1,
+     "min": 0.3,
+     "max": 2.2,
+     "step": 0.01
+    },
+    {
+     "name": "trim",
+     "label": "Trim lightness",
+     "default": 0.35,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    }
+   ],
+   "shading": {
+    "kind": "metal",
+    "shape": "flat",
+    "repeat": 1
    }
   }
  ]

@@ -14,6 +14,8 @@ LAYOUT   stones(T,id,nu,nv,jitter,round) irregular cells | bricks(T,id,courses(e
          overlap(T,id,courses(even),per_row,gap,stagger,tail 0 square..1 round,uneven,ragged) roof tiles, slates, scales, feathers -> Cells + .x .y .lift .tail .side .below.
             Height = .lift * most of the range + surface detail; shade with exp(-.below/.012); scales: per_row ~ courses * 1.2, tail 1.
          flow_channels(S,id,angle,swing,count) -> rank() it, low = bed
+PANELS   P = Panel(T,(W,H),reps); P.add(part,(cx,cy),(half w,half h),top,bevel|(bx,by),bottom=,corner=chamfer,round=True|r,dome=,every=(dx,dy),count=(nx,ny),line=); P.cut(...depth...); P.done()
+         -> P.h (design units: relief = range/(W*reps)), P.is_(part,..), P.line edge highlights, P.edge distance to nearest edge, P.cell. Measure a straightened photo and write the parts like a blueprint; order = stacking.
 SHAPE    erode(S,h,relief,drops=450000) -> h, silt | flutes(S,h,id) -> h, slope, grooves   (steep walls only)
 DETAIL   chips(T,id,warp_id,size) -2..2, use x.02-.06 | cracks(T,id,cells,width,where=) | pits(T,id,scale,cover) | grit(T,id,scale) -> h, Cells | grain(T,id,u,v,stretch)
          wood(T,id,cells,spacing,knots,arch) -> line (ring edges), knot, bend, tone. Add bend to u when sampling fibres so they flow round knots.
@@ -39,6 +41,7 @@ Lessons
 - Wood: rings mostly straight and faint, fibres long and thin (stretch 40+), relief .013. Threshold leftover paint with fibres + rings in the mix so it breaks along the grain. Layouts: keep an element edge off u=0 or seams() raises a false alarm.
 - Per-piece weathering: sample(noise, T.u+c.rand(1), T.v+c.rand(2)) so stains stop at each piece's edge; mix in some shared noise for stains that cross.
 - Tiny cells (over ~30 per tile): pass stones(..., wobble=.0005) or the default warp shreds them.
+- Hard surface: bottom= gives a part its own footing (steep sides); trim over a body uses the same bevel so it wraps. Depth reads from grooves cut near 0, edge lines 1.5-2 px, and blur(h)-h grime. Dents about 1 unit deep, or they look like bullet holes.
 - Metal: SHADING kind="metal" (softbox studio). Contrast comes from roughness (polished .3, frosted .55), so judge it on the sphere, never the flat preview. Relief under .005.
 - Chipped paint: paint rough .1-.2 metal 0; chip = crisp rank, steel only where the blurred rank is deep, rust crumbs on the rim. Blur coat edges ~.0008 in height or they sparkle.
 - Worn finishes: a hard threshold looks like a stencil. Threshold the crisp rank for the ragged edge, and blur(rank) for a soft grey veil and paler outlying specks; then sprinkle dust and flecks over every layer, mostly in roughness.
