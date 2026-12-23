@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "4dbb7f14aa75",
+   "build": "f56fd9ac9ee4",
    "label": "Aged brick",
    "sliders": [
     {
@@ -81,7 +81,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "97baaa5c8b4f",
+   "build": "622d352051cf",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -146,6 +146,85 @@
      "default": 1,
      "min": 0,
      "max": 1.4,
+     "step": 0.01
+    }
+   ]
+  },
+  {
+   "id": "forest_floor",
+   "build": "1eb0d0efc518",
+   "label": "Forest floor",
+   "sliders": [
+    {
+     "name": "leaves",
+     "label": "Leaves",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "leafsize",
+     "label": "Leaf size",
+     "default": 1,
+     "min": 0.6,
+     "max": 1.6,
+     "step": 0.01
+    },
+    {
+     "name": "curl",
+     "label": "Leaf curl",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "twigs",
+     "label": "Twigs",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "chips",
+     "label": "Bark chips",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "litter",
+     "label": "Fine litter",
+     "default": 0.7,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "warmth",
+     "label": "Leaf color",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "damp",
+     "label": "Dampness",
+     "default": 0.25,
+     "min": 0,
+     "max": 1,
+     "step": 0.01
+    },
+    {
+     "name": "relief",
+     "label": "Height",
+     "default": 1,
+     "min": 0.4,
+     "max": 1.6,
      "step": 0.01
     }
    ]
