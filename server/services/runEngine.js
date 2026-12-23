@@ -28,6 +28,9 @@ const { resolveParams, buildComfyWorkflow, missingInputs } = require('./graphWor
 const { proxyRequest, uploadImageToComfy, fetchComfyBuffer } = require('./comfyClient');
 const { runBfl } = require('./bflClient');
 const { spawn } = require('child_process');
+const sharp = require('sharp');
+/** True for a PNG with 16 bits per channel (IHDR bit depth at byte 24). */
+const isPng16 = (b) => Buffer.isBuffer(b) && b.length > 25 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(12) === 0x49484452 && b[24] === 16;
 const generic = require('./genericNodes');
 const tripoApi = require('./providers/tripo');
 const { getMaterials } = require('./materials');
@@ -111,14 +114,25 @@ function createRunEngine({ rootDir, store, catalog, configRef }) {
     return `comfy-out:${item.subfolder}/${item.comfyOutput}`;
   }
 
+  /**
+   * An image's bytes, ready to send to ComfyUI or an API (BFL, Tripo). 16-bit PNGs
+   * (e.g. a Material node's height map) become 8-bit greyscale with the full range kept:
+   * ComfyUI's LoadImage and most APIs expect 8-bit and would clip 16-bit values to white.
+   * The stored output keeps its 16 bits; agent nodes get the original file.
+   */
   async function itemBytes(item, comfyUrl) {
-    if (item.file) return { buffer: fs.readFileSync(item.file), ext: path.extname(item.file).toLowerCase() || '.png' };
-    if (item.buffer) return { buffer: item.buffer, ext: item.ext || '.png' };
-    const q = item.comfyInput
-      ? new URLSearchParams({ filename: item.comfyInput, subfolder: '', type: 'input' })
-      : new URLSearchParams({ filename: item.comfyOutput, subfolder: item.subfolder || '', type: 'output' });
-    const { buffer } = await fetchComfyBuffer(comfyUrl, `/view?${q}`);
-    return { buffer, ext: path.extname(item.comfyInput || item.comfyOutput).toLowerCase() || '.png' };
+    let out;
+    if (item.file) out = { buffer: fs.readFileSync(item.file), ext: path.extname(item.file).toLowerCase() || '.png' };
+    else if (item.buffer) out = { buffer: item.buffer, ext: item.ext || '.png' };
+    else {
+      const q = item.comfyInput
+        ? new URLSearchParams({ filename: item.comfyInput, subfolder: '', type: 'input' })
+        : new URLSearchParams({ filename: item.comfyOutput, subfolder: item.subfolder || '', type: 'output' });
+      const { buffer } = await fetchComfyBuffer(comfyUrl, `/view?${q}`);
+      out = { buffer, ext: path.extname(item.comfyInput || item.comfyOutput).toLowerCase() || '.png' };
+    }
+    if (isPng16(out.buffer)) out = { buffer: await sharp(out.buffer).toColourspace('b-w').png().toBuffer(), ext: '.png' };
+    return out;
   }
 
   // ── Run records ───────────────────────────────

@@ -87,6 +87,26 @@ try {
   check(`Cancel stops the cook (${((Date.now() - t1) / 1000).toFixed(1)}s)`, rec.status === 'cancelled' && Date.now() - t1 < 10000, rec.status);
   must(await patch({ size: '512', seed: 0 }));
 
+  // A 16-bit height map going into ComfyUI is sent as 8-bit (LoadImage would clip 16-bit).
+  const COMFY = process.argv[3] || 'http://localhost:8189';
+  const mock = await fetch(`${COMFY}/_mock/prompts`).then((r) => (r.ok ? r.json() : null), () => null);
+  if (!mock) console.log('  – skipped the ComfyUI upload check (needs npm run mock:comfy and COMFY_URL pointing at it)');
+  else {
+    const before = mock.length;
+    const ops = must(await call('POST', `${G}/ops`, { ops: [
+      { op: 'addNode', ref: 'p', type: 'prompt', data: { positive: 'stone wall' } },
+      { op: 'addNode', ref: 'w', type: 'workflow', data: { templateId: 'img2img' } },
+      { op: 'addNode', ref: 'g', type: 'generate', data: { count: 1, seedMode: 'fixed', baseSeed: 1 } },
+      { op: 'connect', source: '$p', target: '$w', targetHandle: 'prompt' },
+      { op: 'connect', source: id, sourceHandle: 'height', target: '$w', targetHandle: 'image' },
+      { op: 'connect', source: '$w', target: '$g' },
+    ] }));
+    const r3 = must(await call('POST', `${G}/run`, { nodes: [ops.refs.g] }));
+    const sent = (await (await fetch(`${COMFY}/_mock/prompts`)).json()).slice(before).pop();
+    const loader = sent && Object.values(sent).find((n) => n.class_type === 'LoadImage');
+    const up = loader && Buffer.from(await (await fetch(`${COMFY}/view?type=input&filename=${encodeURIComponent(loader.inputs.image)}`)).arrayBuffer());
+    check('height map reaches ComfyUI as an 8-bit image', r3.status === 'succeeded' && up && up[24] === 8, { status: r3.status, depth: up?.[24] });
+  }
 } finally {
   await call('DELETE', `/api/projects/${project.id}`);
 }
