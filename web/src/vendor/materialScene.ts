@@ -98,7 +98,7 @@ function drapeCloth() {
 const SHAPES = {
   cloth: { make: () => drapeCloth().clone(), width: CLOTH, tiles: [1, 1], camera: [0.5, 1.2, 4.75], target: [0, -0.3, 0] },
   sphere: { make: () => new THREE.SphereGeometry(1, 768, 384), width: Math.PI, tiles: [2, 1], camera: [0, 0.55, 3.9], target: [0, 0, 0] },
-  flat: { make: () => new THREE.PlaneGeometry(3, 3, 700, 700).rotateX(-Math.PI / 2).translate(0, -0.35, 0), width: 3, tiles: [1, 1], camera: [0, 1.7, 2.7], target: [0, -0.35, 0.05] },
+  flat: { make: () => new THREE.PlaneGeometry(3, 3, 1400, 1400).rotateX(-Math.PI / 2).translate(0, -0.35, 0), width: 3, tiles: [1, 1], camera: [0, 1.7, 2.7], target: [0, -0.35, 0.05] },
 };
 
 /** What metal reflects: pale floor, dark ceiling, two softboxes. Metal has no colour of its own to show without this. */
@@ -230,6 +230,16 @@ export function createMaterialScene(host) {
     g.drawImage(next[0].image, 0, 0, 1, 1);
     const d = g.getImageData(0, 0, 1, 1).data;
     s.average.setRGB(d[0] / 255, d[1] / 255, d[2] / 255, THREE.SRGBColorSpace);
+    // Displacement can't be sharper than the mesh, or steps (tile edges) look frayed; the normal map keeps the crisp detail.
+    const small = document.createElement('canvas');
+    small.width = small.height = Math.min(512, next[3].image.width);
+    const q = small.getContext('2d');
+    q.imageSmoothingQuality = 'high';
+    q.drawImage(next[3].image, 0, 0, small.width, small.height);
+    const soft = new THREE.CanvasTexture(small);
+    soft.wrapS = soft.wrapT = THREE.RepeatWrapping;
+    next[3].dispose();
+    next[3] = material.displacementMap = soft;
     s.displacement = info.displacement;
     s.shading = info.shading || { kind: 'standard' };
     apply();
