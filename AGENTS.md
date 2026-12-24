@@ -208,6 +208,16 @@ stops its cook. The library caches by content, so a slider only redoes what depe
 keys include a hash of the recipe and library. `npm run test:materials-worker` checks the failure
 handling (unreadable reply, hang, crash, cancel) with a fake worker, no Python needed.
 
+**GPU (in progress, branch `gpu-materials`).** `matlib/backend.py` picks where arrays live:
+`MATLIB_DEVICE=cpu` (default; results are bit-identical to before), `gpu` (CuPy on an NVIDIA card), `auto`,
+or `fake` (a strict CPU stand-in that refuses CPU/GPU array mixing the way CuPy does, for checking a
+port without a GPU). Library rule: `np.*` given arrays dispatches to the right library; code that *creates*
+arrays uses `xp.*`, SciPy image functions use `ndi.*`, and CPU-only code (numba kernels marked `@kernel`,
+cKDTree, NumPy random streams) goes through `host()`/`dev()`. Ported so far: noise, blur, resampling,
+maps, colour, knit (`heather_knit` runs end to end); Voronoi/cells, panels, scatter and the rest still
+need porting. `python gpu_check.py [materials|all] --device gpu` (in `materials/`, with the venv's Python)
+times CPU vs GPU and checks both make the same maps. Nodus itself still cooks on the CPU.
+
 **Adding a material.** Read `materials/CHEATSHEET.md` (not the library source), then write one file
 in `materials/recipes/`: `LABEL`, `VIEW`, `PARAMS` (the sliders) and `build(T, p)`. It appears in the
 node after a page reload; `materials/manifest.json` is rewritten automatically — commit both. Render

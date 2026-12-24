@@ -2,7 +2,7 @@
  "materials": [
   {
    "id": "aged_brick",
-   "build": "acfd30d92393",
+   "build": "b48a8d37b6d2",
    "label": "Aged brick",
    "sliders": [
     {
@@ -86,7 +86,7 @@
   },
   {
    "id": "burlap",
-   "build": "379d4593868b",
+   "build": "d301581441b8",
    "label": "Jute burlap",
    "sliders": [
     {
@@ -206,7 +206,7 @@
   },
   {
    "id": "chipped_paint",
-   "build": "33d791c314ad",
+   "build": "4a0a0816a200",
    "label": "Chipped painted metal",
    "sliders": [
     {
@@ -314,7 +314,7 @@
   },
   {
    "id": "fluvial_rock",
-   "build": "c0ad18a2cea5",
+   "build": "4e36f993d446",
    "label": "Eroded rock",
    "sliders": [
     {
@@ -390,7 +390,7 @@
   },
   {
    "id": "forest_floor",
-   "build": "801f5522edf1",
+   "build": "98403d7e44df",
    "label": "Forest floor",
    "sliders": [
     {
@@ -482,7 +482,7 @@
   },
   {
    "id": "gravel_trail",
-   "build": "21ccfbb66909",
+   "build": "7706fc67e89f",
    "label": "Gravel trail",
    "sliders": [
     {
@@ -574,7 +574,7 @@
   },
   {
    "id": "gun_metal",
-   "build": "e368d6494e19",
+   "build": "7f99e8fe8d59",
    "label": "Worn gun metal",
    "sliders": [
     {
@@ -682,7 +682,7 @@
   },
   {
    "id": "heather_knit",
-   "build": "a86741e4c709",
+   "build": "40deabbf3a69",
    "label": "Heathered fleece knit",
    "sliders": [
     {
@@ -786,7 +786,7 @@
   },
   {
    "id": "painted_planks",
-   "build": "8787fc42e803",
+   "build": "1bbb912a4436",
    "label": "Washed-out painted planks",
    "sliders": [
     {
@@ -894,7 +894,7 @@
   },
   {
    "id": "roof_tiles",
-   "build": "edc756202e79",
+   "build": "1e008e9cd719",
    "label": "Weathered roof tiles",
    "sliders": [
     {
@@ -1010,7 +1010,7 @@
   },
   {
    "id": "scifi_panels",
-   "build": "66cb309feb5d",
+   "build": "a1519aba741c",
    "label": "Sci-fi wall panels",
    "sliders": [
     {

@@ -55,7 +55,7 @@ def overlap(T, id=1, courses=4, per_row=7, gap=.003, stagger=.5, tail=0., uneven
 @memo
 def erode(T, h, relief, drops=450_000):
     """Droplet erosion on the simulation grid. h 0..1, relief = height range/tile width. Returns (h, deposited silt)."""
-    k = relief * len(h); H = (h * k).astype(np.float32); dirt = _erode(H, int(drops), T.seed); return H / k, dirt
+    k = relief * len(h); H = host((h * k).astype(np.float32)); dirt = _erode(H, int(drops), T.seed); return dev(H) / k, dev(dirt)   # sequential: stays on the CPU
 @memo
 def flutes(T, h, id=9, amount=.052):
     """Rain-cut grooves on steep walls. Returns (h, slope mask 0..1, groove field)."""
@@ -141,8 +141,8 @@ class Panel:
 # ---- colour ----
 def tint(c, hue, sat, val):
     """Turn the hue (YIQ rotation), then scale colour strength and lightness."""
-    M = np.array([[.299, .587, .114], [.596, -.274, -.322], [.211, -.523, .312]]); q = c @ M.T; a = 2 * np.pi * hue; i = q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a); j = q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)
-    return np.clip(np.stack([q[..., 0], i * sat, j * sat], -1) @ np.linalg.inv(M).T * val, 0, 1).astype(np.float32)
+    M = np.array([[.299, .587, .114], [.596, -.274, -.322], [.211, -.523, .312]]); q = c @ dev(M.T); a = 2 * np.pi * hue; i = q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a); j = q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)
+    return np.clip(np.stack([q[..., 0], i * sat, j * sat], -1) @ dev(np.linalg.inv(M).T) * val, 0, 1).astype(np.float32)
 
 # ---- weathering ----
 @memo
@@ -222,6 +222,7 @@ def wood(T, id, c, spacing=.008, knots=.5, arch=1.):
     i = np.floor(p).astype(int); f = p - i; line = ss(.35, .90, f) * (1 - ss(.92, 1., f)); fade = 1 - ss(.22, .5, np.maximum(*g))
     return (line * (.35 + .65 * t[i % 4096]) * fade).astype(np.float32), knot.astype(np.float32), bend.astype(np.float32), t[(i + 77) % 4096].astype(np.float32)
 
+@kernel
 @njit(parallel=True, fastmath=True, cache=True)
 def _knit(X, Y, nw, nc, width, lean, var):
     n = X.shape[0]; h = np.zeros((n, n), np.float32); s_ = h.copy(); t_ = h.copy(); a_ = h.copy(); b_ = h.copy()
@@ -244,12 +245,13 @@ def knit(T, id, wales=64, courses=64, width=.27, lean=.26, wobble=.12):
     sample any field there and every leg gets one yarn colour)."""
     wales, courses = int(round(wales)), int(round(courses)); W = lambda k, lo, hi: T.noise(id + k, lo, hi, .6) * wobble
     X = T.u * wales + .5 + W(1, 3, 40) + .5 * W(2, wales / 2, wales * 2); Y = T.v * courses + .5 + W(3, 3, 40) + .5 * W(4, wales / 2, wales * 2)
-    h, s, t, c, w = _knit(X.astype(np.float32), Y.astype(np.float32), wales, courses, width, lean, T.rng(id).random((courses, wales)).astype(np.float32))
+    h, s, t, c, w = dev(_knit(*host((X.astype(np.float32), Y.astype(np.float32))), wales, courses, width, lean, T.rng(id).random((courses, wales)).astype(np.float32)))
     w = w - .5; c = c - .5                                              # back to tile space (stitches are shifted so none is cut by the tile edge)
     return h, s, t, (w / wales % 1).astype(np.float32), ((c + .5) / courses % 1).astype(np.float32)
 
 # ---- scattering ----
 LEAF, TWIG, CHIP, ROCK = 0, 1, 2, 3
+@kernel
 @njit(fastmath=True, cache=True)
 def _scatter(ground, P, K, tex, settle):
     """P per piece: cx cy angle half_len half_wid bend curl lift shape rnd z0 tiltx tilty sink. tex: noise that roughens rocks. settle: rest each piece on the pile; else draw."""

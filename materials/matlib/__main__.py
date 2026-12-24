@@ -2,7 +2,7 @@
 import argparse, importlib.util, json, os, sys, time, types
 import numpy as np
 from PIL import Image, ImageDraw
-from . import core, __version__
+from . import core, backend, __version__
 from .core import *
 
 def load(path): s = importlib.util.spec_from_file_location("recipe", path); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
@@ -14,7 +14,10 @@ def cook(m, n, seed=7, over={}):
     o = m.build(Tile(n, seed), params(m, over)); h = o["height"]; lo, hi = h.min(), h.max(); span = hi - lo
     # A flat height field (every pixel equal) would be 0/0 here: keep it flat with no relief instead of NaN maps.
     flat = not np.isfinite(span) or span < 1e-9
-    o["height"] = np.zeros_like(h) if flat else (h - lo) / span; o["relief"] = 0. if flat else float(o["relief"] * span); o["normal"] = normal(o["height"], o["relief"]); o["ao"] = ao(o["height"], o["relief"]); o["opacity"] = o["masks"].pop("opacity", None); return o
+    o["height"] = np.zeros_like(h) if flat else (h - lo) / span; o["relief"] = 0. if flat else float(o["relief"] * span); o["normal"] = normal(o["height"], o["relief"]); o["ao"] = ao(o["height"], o["relief"]); o["opacity"] = o["masks"].pop("opacity", None)
+    # Everything after this (saving, previews, seams) runs on the CPU: bring the maps home in one go.
+    for k in ("color", "rough", "metal", "height", "normal", "ao", "opacity"): o[k] = host(o[k])
+    o["masks"] = {k: host(v) for k, v in o["masks"].items()}; return o
 def im8(x): return Image.fromarray((np.clip(x, 0, 1) * 255 + .5).astype(np.uint8))
 def seams(o):
     r = {}
@@ -31,6 +34,7 @@ def save(o, d, name, m, seed, over):
     json.dump(dict(name=name, library=__version__, seed=seed, displacement=round(o["relief"], 5), values=vars(params(m, over)),
         sliders={k: dict(label=v[0], default=v[1], min=v[2], max=v[3]) for k, v in m.PARAMS.items()}, seams=seams(o), shading=shading(m)), open(p + "material.json", "w"), indent=1)
 
+@kernel
 @njit(parallel=True, fastmath=True, cache=True)
 def _render(h, c, n, r, a, mt, w, H, zoom, pitch, yaw, lx, ly, lz):
     N = h.shape[0]; out = np.zeros((H, w, 3), np.float32); f = 1908 / 2048 * w; p = math.radians(pitch); cp = math.cos(p); sp = math.sin(p); hm = h.max(); cam = 1.496 * sp / zoom; ox = .15; oy = .2

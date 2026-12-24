@@ -7,3 +7,4 @@ public/dist/
 projects/
 __pycache__/
 materials/.venv/
+materials/gpu-check/

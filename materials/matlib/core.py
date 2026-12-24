@@ -4,14 +4,19 @@ import numpy as np
 from numba import njit, prange
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
+from .backend import xp, ndi, host, dev, on_host, kernel, checksum, is_dev, ON_DEVICE, ARRAY_TYPES, DEVICE
+# Arrays live on the CPU or a GPU (see backend.py). np.* functions given arrays dispatch to the right library;
+# code that creates arrays uses xp.*, and code that can only run on the CPU (numba, cKDTree, NumPy random) uses host()/dev().
+_l = (lambda v: xp.asarray(v)) if ON_DEVICE else (lambda v: v)   # list argument -> device array (CuPy wants arrays); unchanged on the CPU
 
 SIM = 1024                       # simulations always run at this size => same look at any output size
 _memo = collections.OrderedDict(); _used = 0
 CACHE_BYTES = int(os.environ.get("MATLIB_CACHE_MB", 1500)) << 20
-def _bytes(x): return x.nbytes if isinstance(x, np.ndarray) else sum(map(_bytes, x)) if isinstance(x, tuple) else 64
+def _bytes(x): return x.nbytes if isinstance(x, ARRAY_TYPES) else sum(map(_bytes, x)) if isinstance(x, tuple) else 64
 def memo(f):
     """Cache by argument content, so moving one slider only recomputes what depends on it."""
     def key(a):
+        if ON_DEVICE and is_dev(a): return checksum(a)          # without copying it off the GPU
         if isinstance(a, np.ndarray): return hashlib.blake2b(np.ascontiguousarray(a), digest_size=12).digest() + str(a.shape).encode()
         if isinstance(a, Tile): return (a.n, a.seed)
         return repr(a)
@@ -31,22 +36,22 @@ def std(x): return (x - x.mean()) / x.std()
 def wrapd(d): return d - np.round(d)
 @memo
 def rank(x):
-    r = np.empty(x.size, np.float32); r[np.argsort(x, None)] = np.linspace(0, 1, x.size); return r.reshape(x.shape)
-def profile(x, pts): return np.interp(x, [p[0] for p in pts], [p[1] for p in pts]).astype(np.float32)
+    r = xp.empty(x.size, np.float32); r[xp.argsort(x, None)] = xp.linspace(0, 1, x.size); return r.reshape(x.shape)
+def profile(x, pts): return np.interp(x, _l([p[0] for p in pts]), _l([p[1] for p in pts])).astype(np.float32)
 @memo
-def blur(x, s): return gaussian_filter(x, s * len(x), mode="wrap")
+def blur(x, s): return ndi.gaussian_filter(x, s * len(x), mode="wrap")
 def grad(h):
     n = len(h); return ((np.roll(h, -1, 1) - np.roll(h, 1, 1)) * n / 2, (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * n / 2)
 def warp(x, du, dv):
-    n = len(x); j, i = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
-    return map_coordinates(x, [j + dv * n, i + du * n], order=1, mode="grid-wrap")
-def sample(x, u, v): return map_coordinates(x, [v * len(x) - .5, u * len(x) - .5], order=1, mode="grid-wrap")
+    n = len(x); j, i = xp.meshgrid(xp.arange(n), xp.arange(n), indexing="ij")
+    return ndi.map_coordinates(x, _l([j + dv * n, i + du * n]), order=1, mode="grid-wrap")
+def sample(x, u, v): return ndi.map_coordinates(x, _l([v * len(x) - .5, u * len(x) - .5]), order=1, mode="grid-wrap")
 @memo
 def resize(x, n):
     if n == len(x): return x
-    c = (np.arange(n) + .5) * len(x) / n - .5
-    if n < len(x): x = gaussian_filter(x, .4 * len(x) / n, mode="wrap")
-    return map_coordinates(x, np.meshgrid(c, c, indexing="ij"), order=3, mode="grid-wrap").astype(np.float32)
+    c = (xp.arange(n) + .5) * len(x) / n - .5
+    if n < len(x): x = ndi.gaussian_filter(x, .4 * len(x) / n, mode="wrap")
+    return ndi.map_coordinates(x, _l(xp.meshgrid(c, c, indexing="ij")), order=3, mode="grid-wrap").astype(np.float32)
 
 class Tile:
     """Output grid + seed. T.u, T.v in 0..1 (v down). T.sim is the fixed-size grid for simulations."""
@@ -54,36 +59,37 @@ class Tile:
     @property
     def sim(s): return Tile(SIM, s.seed)
     @property
-    def u(s): return np.meshgrid((np.arange(s.n) + .5) / s.n, (np.arange(s.n) + .5) / s.n)[0]
+    def u(s): return xp.meshgrid((xp.arange(s.n) + .5) / s.n, (xp.arange(s.n) + .5) / s.n)[0]
     @property
     def v(s): return s.u.T
-    def rng(s, id): return np.random.default_rng(s.seed * 1000 + id)
+    def rng(s, id): return np.random.default_rng(s.seed * 1000 + id)   # always NumPy's, on the CPU: same seed, same layout on any device
     def noise(s, id, lo=1, hi=300, beta=1., stretch=(1, 1)): return _noise(s, id, lo, hi, beta, stretch)
     def up(s, *xs): r = [resize(x.astype(np.float32), s.n) for x in xs]; return r[0] if len(r) == 1 else r
 
 @memo
 def _noise(T, id, lo, hi, beta, stretch):
-    M = 1024; n = T.n; f = np.fft.fftfreq(M, 1 / M); a, b = np.meshgrid(f * stretch[0], f * stretch[1])
+    M = 1024; n = T.n; f = xp.fft.fftfreq(M, 1 / M); a, b = xp.meshgrid(f * stretch[0], f * stretch[1])
     k = np.hypot(a, b); k[0, 0] = 1
     amp = k ** (-beta - 1) * (1 - np.exp(-(k / lo) ** 4)) * np.exp(-(k / hi) ** 2)
     amp[0, 0] = 0; amp[M // 2] = 0; amp[:, M // 2] = 0
-    S = np.fft.fftshift(np.fft.fft2(T.rng(id).standard_normal((M, M))) * amp)
-    if n > M: S = np.pad(S, (n - M) // 2)
+    S = xp.fft.fftshift(xp.fft.fft2(dev(T.rng(id).standard_normal((M, M)))) * amp)
+    if n > M: S = xp.pad(S, (n - M) // 2)
     elif n < M: p = (M - n) // 2; S = S[p:p + n, p:p + n]
-    x = np.fft.ifft2(np.fft.ifftshift(S)).real
+    x = xp.fft.ifft2(xp.fft.ifftshift(S)).real
     return ((x - x.mean()) / x.std()).astype(np.float32)
 
 # ---- colour ----
-def rgb(h): return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
+def _rgb(h): return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
+def rgb(h): return dev(_rgb(h))
 def ramp(t, *hexes):
     """ramp(field, '2e3237', (.35,'4c5057'), 'a09da2') - 0..1 field to colour; bare hexes are the ends."""
     st = [(h if isinstance(h, tuple) else (i / (len(hexes) - 1), h)) for i, h in enumerate(hexes)]
-    t = np.clip(t, 0, 1); return np.stack([np.interp(t, [s[0] for s in st], [rgb(s[1])[i] for s in st]) for i in range(3)], -1).astype(np.float32)
+    t = np.clip(t, 0, 1); return np.stack([np.interp(t, _l([s[0] for s in st]), _l([_rgb(s[1])[i] for s in st])) for i in range(3)], -1).astype(np.float32)
 
 class Surface:
     """Stacks colour/roughness/metal layers. paint(colour, mask, rough=, metal=) ; shade(field) multiplies colour."""
     def __init__(s, color, rough=.8, metal=0.):
-        s.c = color; s.r = np.full(color.shape[:2], rough, np.float32) if np.isscalar(rough) else rough; s.m = np.full(color.shape[:2], metal, np.float32)
+        s.c = color; s.r = xp.full(color.shape[:2], rough, np.float32) if np.isscalar(rough) else rough; s.m = xp.full(color.shape[:2], metal, np.float32)
     def paint(s, col, mask, rough=None, metal=None):
         if isinstance(col, str): col = rgb(col)
         s.c = s.c + (col - s.c) * mask[..., None]
@@ -97,7 +103,7 @@ class Surface:
 
 # ---- maps ----
 def normal(h, sc):
-    gx, gy = grad(h); n = np.stack([-gx * sc, gy * sc, np.ones_like(h)], -1); return n / np.linalg.norm(n, axis=-1, keepdims=True)
+    gx, gy = grad(h); n = np.stack([-gx * sc, gy * sc, np.ones_like(h)], -1); return n / xp.linalg.norm(n, axis=-1, keepdims=True)
 def ao(h, sc):
     o = sum(np.clip(blur(h, s) - h, 0, None) * sc / s * w for s, w in ((.0015, .5), (.004, .8), (.010, 1.), (.024, 1.1))); return np.exp(-o)
 
@@ -108,6 +114,7 @@ def bil(a, y, x):
     j = int(fy) % n; i = int(fx) % n; J = (j + 1) % n; I = (i + 1) % n
     return (a[j, i] * (1 - tx) + a[j, I] * tx) * (1 - ty) + (a[J, i] * (1 - tx) + a[J, I] * tx) * ty
 
+@kernel
 @njit(parallel=True, fastmath=True, cache=True)
 def _lic(a, vx, vy, steps):
     n = a.shape[0]; o = np.empty_like(a)
@@ -126,8 +133,9 @@ def _lic(a, vx, vy, steps):
 @memo
 def smear(a, vx, vy, length):
     """Comb field a along a unit vector field; length in texels each way (simulation grid)."""
-    return std(_lic(a, vx.astype(np.float32), vy.astype(np.float32), length))
+    return std(dev(_lic(*host((a, vx.astype(np.float32), vy.astype(np.float32))), length)))   # numba: on the CPU for now
 
+@kernel
 @njit(fastmath=True, cache=True)
 def _erode(h, drops, seed, steps=48, inertia=.12, cap=5., ero=.32, dep=.22, evap=.03):
     np.random.seed(seed); n = h.shape[0]; dirt = np.zeros_like(h)
