@@ -186,3 +186,13 @@ export const assetsApi = {
   reviewOutput: (pid: string, aid: string, oid: string, body: { approved?: boolean; note?: string }) =>
     req<Output>('PATCH', `${A(pid, aid)}/outputs/${oid}`, body),
 };
+
+/**
+ * A small version of an output image (served as WebP by the server and kept by the
+ * browser). Full-size material maps are several MB each; panels and nodes only need
+ * a thumbnail. Other URLs (uploads, data URLs, ComfyUI) are returned unchanged.
+ */
+export function thumbUrl(url: string | null | undefined, w: 128 | 256 | 512 = 256): string {
+  if (!url) return '';
+  return /^\/api\/projects\/[^/]+\/assets\/[^/]+\/files\/[^/?]+$/.test(url) ? `${url}?w=${w}` : url;
+}

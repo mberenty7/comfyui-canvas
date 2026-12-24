@@ -1,3 +1,4 @@
+import { thumbUrl } from '../assetsApi';
 import { useEffect, useState } from 'react';
 import { useCanvasStore } from '../store';
 import { useDoc, runOnServer } from '../sync';
@@ -149,7 +150,7 @@ export function TripoProperties({ id, data, onChange }: { id: string; data: Reco
       {(mesh || preview) && (
         <div className="prop-section">
           <label className="prop-section-label">Latest result</label>
-          {preview && <img className="tp-preview" src={preview.url} alt="Tripo preview" />}
+          {preview && <img className="tp-preview" src={thumbUrl(preview.url, 512)} alt="Tripo preview" />}
           {mesh && (
             <button className="generate-btn" style={{ background: '#e94560', marginTop: 6 }} onClick={() => useViewer3D.getState().openViewer(mesh.url, mesh.file)}>
               👁 Open 3D model

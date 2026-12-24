@@ -1,6 +1,7 @@
 import { useCanvasStore } from '../store';
 import { runOnServer, useDoc } from '../sync';
 import { useNodeOutputs } from '../tripo';
+import { thumbUrl } from '../assetsApi';
 import { MATERIAL_OUTPUTS, loadMaterials, setMaterialValue, useMaterialList, useMaterials, type MaterialNodeData, type MaterialSlider } from '../material';
 
 type Change = (id: string, patch: Record<string, unknown>) => void;
@@ -169,7 +170,7 @@ export function MaterialProperties({ id, data, onChange }: { id: string; data: R
               return (
                 o && (
                   <a key={handle} href={o.url} download={o.file} title={`${help}. Click to download.`}>
-                    <img src={o.url} alt="" loading="lazy" />
+                    <img src={thumbUrl(o.url, 128)} alt="" loading="lazy" />
                     {label}
                   </a>
                 )

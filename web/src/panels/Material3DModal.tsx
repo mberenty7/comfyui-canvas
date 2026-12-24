@@ -26,6 +26,9 @@ function View({ id }: { id: string }) {
   const own = def?.shading;
   const [shape, setShape] = useState<string>(own?.shape ?? 'sphere');
   const [look, setLook] = useState({ repeat: own?.repeat ?? 2, light: 40, height: 1, sheen: own?.sheen ?? 0.8, cloth: own?.kind === 'fabric' });
+  // 2048 px maps take several times longer to make than 1024 (about 7 s vs 1.3 s per change on a
+  // 4-core machine, much more the first time), so they're only made when asked for, once the sliders rest.
+  const [full, setFull] = useState(false);
   const close = () => useMaterials.setState({ open3D: null });
 
   useEffect(() => {
@@ -58,10 +61,17 @@ function View({ id }: { id: string }) {
   useEffect(() => scene?.setShape(shape), [scene, shape]);
   useEffect(() => scene?.set(look), [scene, look]);
 
-  // Newest settings win: small maps first so a drag feels quick, then sharp ones once it settles.
-  const wanted = JSON.stringify({ material: d.material, values: d.values ?? {}, seed: d.seed ?? 0 });
+  // Newest settings win: small maps first so a drag feels quick, then sharper ones once it settles.
+  const wanted = JSON.stringify({ material: d.material, values: d.values ?? {}, seed: d.seed ?? 0, full });
   const latest = useRef('');
   const busy = useRef(false);
+  const gone = useRef(false); // closed: stop asking for maps nobody will see
+  useEffect(() => {
+    gone.current = false; // React's dev mode mounts twice
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   useEffect(() => {
     latest.current = wanted;
     if (!scene || busy.current) return;
@@ -72,13 +82,19 @@ function View({ id }: { id: string }) {
         while (shown !== latest.current) {
           const now = latest.current;
           setNote('Updating…');
-          for (const size of [512, 1024, 2048]) {
-            const r = await fetchMaps({ ...JSON.parse(now), size });
+          const { full: sharpest, ...req } = JSON.parse(now) as { full: boolean; material: string; values: Record<string, number>; seed: number };
+          for (const size of sharpest ? [512, 1024, 2048] : [512, 1024]) {
+            if (size === 2048) {
+              await new Promise((r) => setTimeout(r, 1200)); // only once the sliders have stopped
+              if (now !== latest.current || gone.current) break;
+            }
+            const r = await fetchMaps({ ...req, size });
+            if (gone.current) return;
             if (now !== latest.current && size > 512) break;
             const url = (k: keyof typeof r.maps) => r.maps[k] && `data:image/jpeg;base64,${r.maps[k]}`;
             await scene.setMaps({ color: url('color'), normal: url('normal'), orm: url('orm'), height: url('height'), opacity: url('opacity') }, r);
             if (now !== latest.current) break;
-            if (size < 2048) setNote('Sharpening…');
+            if (size < (sharpest ? 2048 : 1024)) setNote(size === 1024 ? 'Making full detail…' : 'Sharpening…');
           }
           shown = now;
         }
@@ -124,6 +140,9 @@ function View({ id }: { id: string }) {
             <input type="checkbox" checked={look.cloth} onChange={(e) => setLook((l) => ({ ...l, cloth: e.target.checked }))} /> Cloth shading
           </label>
           {look.cloth && <Slider s={viewSlider('sheen', 'Fuzz glow', own?.sheen ?? 0.8, 0, 1, 0.05)} value={look.sheen} onSet={setView('sheen', own?.sheen ?? 0.8)} />}
+          <label className="m3-check" title="2048 px maps. Several times slower to update, so they're made once the sliders rest.">
+            <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} /> Full detail (2048 px, slower)
+          </label>
           <div className="gp-hint">These only change this view, not the maps.</div>
         </div>
         <div className="prop-section">

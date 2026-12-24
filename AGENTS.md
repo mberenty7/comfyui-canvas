@@ -159,6 +159,8 @@ POST G/ops
   (`?outputs=o_1,o_2` or `?run=&node=&approved=&kind=`, `&limit=16&tile=256&cols=&format=png`);
   the `X-Legend` header maps tile numbers to output ids. The quickest way to compare variations.
 - `GET …/runs` (history), `POST …/runs/:runId/cancel`.
+- Output file URLs take `?w=128|256|512` for a small WebP thumbnail (made once, kept in
+  `files/.thumbs/`). The web UI uses these everywhere except the full-size view.
 
 Every output keeps its **provenance**: run, graph + version, node, template, resolved params,
 seed, prompt text, and fingerprints of input images. That plus the graph's text view is the
@@ -192,7 +194,8 @@ returns a quick JPEG (`view`: lit, color, normal, height, roughness).
 `POST /api/materials/maps {material, values, seed, size}` returns the four maps as base64 JPEGs plus
 `displacement` and `shading`, for the 3D view.
 
-**3D view.** "View in 3D" (or double-click the preview) opens `Material3DModal.tsx`; the scene is
+**3D view.** "View in 3D" (or double-click the preview) opens `Material3DModal.tsx` (maps up to 1024 px;
+"Full detail" adds 2048 px once the sliders rest, several times slower to make); the scene is
 `web/src/vendor/materialScene.ts` (three.js: draped cloth, sphere, flat ground). A recipe's `SHADING`
 says how to shade it: `kind="fabric"` turns on sheen and weakens the reflection;
 `kind="metal"` lights it with a softbox studio.

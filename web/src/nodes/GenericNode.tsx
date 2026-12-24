@@ -1,3 +1,4 @@
+import { thumbUrl } from '../assetsApi';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { useCanvasStore } from '../store';
 import { SOCKET_COLOR, type AgentNodeData, type ComfyNodeData, type Socket } from '../generic';
@@ -63,7 +64,7 @@ export function GenericNode({ id, type, data, selected }: NodeProps) {
       {status?.results && status.results.length > 0 && (
         <div className="st-gen-results">
           {status.results.slice(0, 4).map((r) => (
-            <img key={r.id} src={r.url} alt="" draggable={false} />
+            <img key={r.id} src={thumbUrl(r.url, 256)} alt="" draggable={false} />
           ))}
           {status.results.length > 4 && <span>+{status.results.length - 4}</span>}
         </div>

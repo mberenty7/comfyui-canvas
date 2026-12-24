@@ -1,3 +1,4 @@
+import { thumbUrl } from '../assetsApi';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { useCanvasStore } from '../store';
 import { SOCKET_COLOR } from '../generic';
@@ -50,7 +51,7 @@ export function TripoNode({ id, data, selected }: NodeProps) {
       {status && <div className="cv-node-status gn-status">{status.text}</div>}
       {preview && (
         <div className="st-gen-results">
-          <img src={preview} alt="Tripo preview" draggable={false} />
+          <img src={thumbUrl(preview, 512)} alt="Tripo preview" draggable={false} />
         </div>
       )}
     </div>

@@ -62,6 +62,10 @@ try {
   check('six named maps', ['basecolor', 'normal', 'height', 'orm', 'opacity', 'preview'].every((k) => out[k]?.file.includes(k)), Object.keys(out));
   check('height is a 512px 16-bit PNG', JSON.stringify(png(out.height.path)) === '{"w":512,"h":512,"depth":16}', png(out.height.path));
   check('provenance records sliders and displacement', out.orm.provenance.values.moss === 0.6 && out.orm.provenance.displacement > 0, out.orm.provenance);
+  const th = await fetch(`${BASE}${out.normal.url}?w=256`);
+  const thumb = Buffer.from(await th.arrayBuffer());
+  check(`thumbnails are small WebP (${(thumb.length / 1024).toFixed(0)} KB vs ${(fs.statSync(out.normal.path).size / 1024).toFixed(0)} KB)`, th.headers.get('content-type') === 'image/webp' && thumb.length < fs.statSync(out.normal.path).size / 4, th.headers.get('content-type'));
+  check('output files may be kept by the browser', /immutable/.test((await fetch(`${BASE}${out.normal.url}`)).headers.get('cache-control') || ''));
   const r2 = must(await call('POST', `${G}/run`, {}));
   check('same settings reuse the result', r2.nodes[id].status === 'cached', r2.nodes);
   must(await patch({ material: 'fluvial_rock' }));

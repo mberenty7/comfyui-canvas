@@ -9,6 +9,7 @@ const { createAssetStore } = require('../services/assetStore');
 const { createNodeCatalog } = require('../services/nodeCatalog');
 const path = require('path');
 const fs = require('fs');
+const sharp = require('sharp');
 const ops = require('../services/graphOps');
 const { createRunEngine } = require('../services/runEngine');
 const { makeContactSheet } = require('../services/contactSheet');
@@ -295,13 +296,39 @@ function createAssetsRouter({ rootDir, configRef, store: givenStore } = {}) {
     };
   }));
 
-  router.get(`${A}/files/:name`, h((req, res) => {
-    const dir = path.join(store.assetDir(req.params.pid, req.params.aid), 'files');
-    const file = path.join(dir, path.basename(req.params.name));
-    if (!fs.existsSync(file)) return err(res, 'NOT_FOUND', `No file ${req.params.name}`, 404);
-    res.sendFile(file);
-    return undefined;
-  }));
+  // Output files never change once written (every name is unique), so browsers may keep them.
+  // ?w=128|256|512 serves a small WebP thumbnail instead (made once, kept in files/.thumbs):
+  // a 2048 px material map is several MB as PNG and ~20 KB as a 256 px thumbnail.
+  const THUMB_SIZES = new Set([128, 256, 512]);
+  const thumbsInProgress = new Map();
+  router.get(`${A}/files/:name`, async (req, res) => {
+    try {
+      const dir = path.join(store.assetDir(req.params.pid, req.params.aid), 'files');
+      const name = path.basename(req.params.name);
+      const file = path.join(dir, name);
+      if (!fs.existsSync(file)) return err(res, 'NOT_FOUND', `No file ${req.params.name}`, 404);
+      const w = Number(req.query.w);
+      if (!THUMB_SIZES.has(w) || !/\.(png|jpe?g|webp)$/i.test(name)) return res.sendFile(file, { maxAge: '365d', immutable: true });
+      const thumb = path.join(dir, '.thumbs', `${name}.${w}.webp`);
+      if (!fs.existsSync(thumb)) {
+        if (!thumbsInProgress.has(thumb)) {
+          const job = (async () => {
+            fs.mkdirSync(path.dirname(thumb), { recursive: true });
+            const tmp = `${thumb}.${process.pid}.tmp`;
+            await sharp(file).resize(w, w, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toFile(tmp);
+            fs.renameSync(tmp, thumb);
+          })().finally(() => thumbsInProgress.delete(thumb));
+          thumbsInProgress.set(thumb, job);
+        }
+        await thumbsInProgress.get(thumb);
+      }
+      return res.type('image/webp').sendFile(thumb, { maxAge: '365d', immutable: true });
+    } catch (e) {
+      if (e.code && e.status) return err(res, e.code, e.message, e.status, e.details);
+      console.error('[assets api] thumbnail', e);
+      return err(res, 'INTERNAL', e.message, 500);
+    }
+  });
 
   return router;
 }

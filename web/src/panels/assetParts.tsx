@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Icon } from '../icons';
-import { ASSET_STATUSES, STATUS_LABEL, assetsApi, type Asset, type AssetStatus, type Category, type Output, type RunRecord } from '../assetsApi';
+import { ASSET_STATUSES, STATUS_LABEL, assetsApi, thumbUrl, type Asset, type AssetStatus, type Category, type Output, type RunRecord } from '../assetsApi';
 
 export function timeAgo(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -15,7 +15,7 @@ export function timeAgo(iso: string): string {
 
 export function Thumb({ src, name, kind, size = 44, className = '' }: { src: string | null; name: string; kind?: string; size?: number | string; className?: string }) {
   const style = { width: size, height: size };
-  if (src) return <img className={`st-thumb ${className}`} src={src} alt="" style={style} loading="lazy" draggable={false} />;
+  if (src) return <img className={`st-thumb ${className}`} src={thumbUrl(src, typeof size === 'number' && size <= 64 ? 128 : 256)} alt="" style={style} loading="lazy" draggable={false} />;
   const hue = [...(kind || name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   return (
     <div className={`st-thumb st-thumb-empty ${className}`} style={{ ...style, background: `hsl(${hue} 30% 20%)`, color: `hsl(${hue} 60% 75%)` }}>
@@ -124,7 +124,7 @@ export function OutputGrid({ outputs, onApprove, onOpen, onPlace }: { outputs: O
     <div className="st-outputs">
       {outputs.map((o) => (
         <div key={o.id} className={`st-output${o.approved ? ' approved' : ''}`}>
-          {o.kind === 'image' ? <img src={o.url} alt="" loading="lazy" onClick={() => onOpen(o)} /> : <div className="st-output-mesh" onClick={() => onOpen(o)}>3D</div>}
+          {o.kind === 'image' ? <img src={thumbUrl(o.url, 256)} alt="" loading="lazy" onClick={() => onOpen(o)} /> : <div className="st-output-mesh" onClick={() => onOpen(o)}>3D</div>}
           <button className="st-output-star" title={o.approved ? 'Approved — click to unapprove' : 'Approve'} onClick={() => onApprove(o)}>
             <Icon name="star" size={14} fill={o.approved} />
           </button>

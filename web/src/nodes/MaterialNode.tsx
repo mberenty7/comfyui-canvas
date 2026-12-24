@@ -3,6 +3,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { useCanvasStore } from '../store';
 import { SOCKET_COLOR } from '../generic';
 import { useNodeOutputs } from '../tripo';
+import { thumbUrl } from '../assetsApi';
 import { MATERIAL_OUTPUTS, dropPreview, requestPreview, useMaterialList, useMaterials, type MaterialNodeData } from '../material';
 
 const BORDER: Record<string, string> = { running: '#ff9800', done: '#3ecf8e', error: '#f2555a' };
@@ -16,7 +17,8 @@ export function MaterialNode({ id, data, selected }: NodeProps) {
   const update = useCanvasStore((s) => s.updateNodeData);
   const live = useMaterials((s) => s.previews[id]);
   const view = useMaterials((s) => s.views[id] ?? 'lit');
-  const saved = useNodeOutputs(id).find((o) => o.provenance.socket === 'preview')?.url;
+  const in3D = useMaterials((s) => s.open3D === id); // the 3D window covers this node: don't make previews nobody sees
+  const saved = thumbUrl(useNodeOutputs(id).find((o) => o.provenance.socket === 'preview')?.url, 512) || undefined;
   const def = list?.materials.find((m) => m.id === d.material);
   const values = JSON.stringify(d.values ?? {});
 
@@ -26,8 +28,8 @@ export function MaterialNode({ id, data, selected }: NodeProps) {
   }, [id, list, d.material, update]);
 
   useEffect(() => {
-    if (list?.ready && d.material) void requestPreview(id, { material: d.material, values: JSON.parse(values), seed: d.seed ?? 0, view });
-  }, [id, list?.ready, d.material, values, d.seed, view]);
+    if (list?.ready && d.material && !in3D) void requestPreview(id, { material: d.material, values: JSON.parse(values), seed: d.seed ?? 0, view });
+  }, [id, list?.ready, d.material, values, d.seed, view, in3D]);
 
   useEffect(() => () => {
     if (!useCanvasStore.getState().nodes.some((n) => n.id === id)) dropPreview(id);

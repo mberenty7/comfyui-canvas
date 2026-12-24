@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../icons';
-import { ASSET_STATUSES, STATUS_LABEL, assetsApi, type ProjectSummary } from '../assetsApi';
+import { ASSET_STATUSES, STATUS_LABEL, assetsApi, thumbUrl, type ProjectSummary } from '../assetsApi';
 import { navigate } from '../route';
 import { notify, useDoc } from '../sync';
 import { timeAgo } from '../panels/assetParts';
@@ -65,7 +65,7 @@ export function ProjectsHome() {
         {(projects ?? []).map((p) => (
           <button key={p.id} className="tr-project-card" onClick={() => navigate({ name: 'project', pid: p.id, category: 'all', selected: null })}>
             <div className={`tr-mosaic tr-mosaic-${Math.min(4, p.thumbs.length)}`}>
-              {p.thumbs.length ? p.thumbs.map((t) => <img key={t} src={t} alt="" loading="lazy" />) : <span>{p.name.trim()[0]?.toUpperCase()}</span>}
+              {p.thumbs.length ? p.thumbs.map((t) => <img key={t} src={thumbUrl(t, 256)} alt="" loading="lazy" />) : <span>{p.name.trim()[0]?.toUpperCase()}</span>}
             </div>
             <div className="tr-project-info">
               <div className="tr-project-name">{p.name}</div>

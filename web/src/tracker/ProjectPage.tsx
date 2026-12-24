@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../icons';
-import { ASSET_STATUSES, STATUS_LABEL, assetsApi, type Asset, type AssetStatus, type AssetSummary, type Category, type Project, type RunRecord } from '../assetsApi';
+import { ASSET_STATUSES, STATUS_LABEL, assetsApi, thumbUrl, type Asset, type AssetStatus, type AssetSummary, type Category, type Project, type RunRecord } from '../assetsApi';
 import { navigate, type Route } from '../route';
 import { importCanvasAsAsset, notify, scratchFile, useDoc } from '../sync';
 import { AssetDetails, StatusSelect, Thumb, cancelRun, timeAgo, type AssetPatch } from '../panels/assetParts';
@@ -49,7 +49,7 @@ function AssetDrawer({ project, aid, onClose }: { project: Project; aid: string;
   return (
     <aside className="tr-drawer">
       <div className="tr-drawer-hero">
-        {hero ? <img src={hero.url} alt="" /> : <Thumb src={null} name={asset.name} kind={asset.kind} size="100%" className="tr-drawer-ph" />}
+        {hero ? <img src={thumbUrl(hero.url, 512)} alt="" /> : <Thumb src={null} name={asset.name} kind={asset.kind} size="100%" className="tr-drawer-ph" />}
         <button className="st-icon-btn tr-drawer-close" onClick={onClose} title="Close (Esc)">
           <Icon name="x" />
         </button>
