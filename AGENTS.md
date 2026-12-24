@@ -216,7 +216,9 @@ arrays uses `xp.*`, SciPy image functions use `ndi.*`, and CPU-only code (numba 
 cKDTree, NumPy random streams) goes through `host()`/`dev()`. Ported so far: noise, blur, resampling,
 maps, colour, knit (`heather_knit` runs end to end); Voronoi/cells, panels, scatter and the rest still
 need porting. `python gpu_check.py [materials|all] --device gpu` (in `materials/`, with the venv's Python)
-times CPU vs GPU and checks both make the same maps. Nodus itself still cooks on the CPU.
+times CPU vs GPU and checks both make the same maps; `python fingerprint.py before.json` then
+`python fingerprint.py after.json before.json` proves a change left every CPU result bit-identical. Nodus itself
+still cooks on the CPU.
 
 **Adding a material.** Read `materials/CHEATSHEET.md` (not the library source), then write one file
 in `materials/recipes/`: `LABEL`, `VIEW`, `PARAMS` (the sliders) and `build(T, p)`. It appears in the
